@@ -1,0 +1,78 @@
+[
+  {
+    "run": "v354-lp2-5kpro-official-339ep-baseline",
+    "bench": "liberopro2_339",
+    "n": 339,
+    "succ": 68,
+    "sr_pct": 20.06,
+    "mean_wall_s": 293.3,
+    "med_wall_s": 251.2,
+    "mean_turns": 20.86,
+    "path": "/ytech_m2v8_hdd/tcz/agentic-rtc/runs/v354-lp2-5kpro-official-339ep-baseline"
+  },
+  {
+    "run": "v354-lp2-5kpro-official-339ep-baseline (on96_subset)",
+    "bench": "liberopro2_96",
+    "n": 96,
+    "succ": 26,
+    "sr_pct": 27.08,
+    "mean_wall_s": 291.0,
+    "med_wall_s": 260.1,
+    "path": "/ytech_m2v8_hdd/tcz/agentic-rtc/runs/v354-lp2-5kpro-official-339ep-baseline"
+  },
+  {
+    "run": "v85-base-ablation-deepanchor-w4-locals1-lp2-a800-500085039-official96-bf007c3",
+    "bench": "liberopro2_96",
+    "n": 96,
+    "succ": 22,
+    "sr_pct": 22.92,
+    "mean_wall_s": 300.67,
+    "med_wall_s": 267.1,
+    "mean_turns": 23.55,
+    "path": "/ytech_m2v8_hdd/tcz/agentic-rtc/runs/v85-base-ablation-deepanchor-w4-locals1-lp2-a800-500085039-official96-bf007c3"
+  },
+  {
+    "run": "v87c-champion27-d2join25-sarm-bg512-w4-locals1-lp2-a800-500085039-official96-fafac99c",
+    "bench": "liberopro2_96",
+    "n": 96,
+    "succ": 24,
+    "sr_pct": 25.0,
+    "mean_wall_s": 290.54,
+    "med_wall_s": 266.5,
+    "mean_turns": 24.47,
+    "path": "/ytech_m2v8_hdd/tcz/agentic-rtc/runs/v87c-champion27-d2join25-sarm-bg512-w4-locals1-lp2-a800-500085039-official96-fafac99c"
+  },
+  {
+    "run": "v353-rd-official80-34-8f3197b-s2fors1",
+    "bench": "robodojo_official80_34",
+    "n": 34,
+    "succ": 7,
+    "sr_pct": 20.59,
+    "mean_wall_s": 740.93,
+    "med_wall_s": 791.45,
+    "mean_turns": 64.29,
+    "path": "/ytech_m2v8_hdd/tcz/agentic-rtc/runs/v353-rd-official80-34-8f3197b-s2fors1"
+  },
+  {
+    "run": "v88ab-unchoke-d2-vrv-purebase-bg512-locals1-k5-rd-official80-34-6d5c3c48-5kpro",
+    "bench": "robodojo_official80_34",
+    "n": 34,
+    "succ": 6,
+    "sr_pct": 17.65,
+    "mean_wall_s": 940.45,
+    "med_wall_s": 964.3,
+    "mean_turns": 57.44,
+    "path": "/ytech_m2v8_hdd/tcz/agentic-rtc/runs/v88ab-unchoke-d2-vrv-purebase-bg512-locals1-k5-rd-official80-34-6d5c3c48-5kpro"
+  },
+  {
+    "run": "v85-base-ablation-deepanchor-locals1-k5-rd-official80-34-bf007c3-5kpro",
+    "bench": "robodojo_official80_34",
+    "n": 34,
+    "succ": 9,
+    "sr_pct": 26.47,
+    "mean_wall_s": 951.93,
+    "med_wall_s": 1007.6,
+    "mean_turns": 57.26,
+    "path": "/ytech_m2v8_hdd/tcz/agentic-rtc/runs/v85-base-ablation-deepanchor-locals1-k5-rd-official80-34-bf007c3-5kpro"
+  }
+]

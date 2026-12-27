@@ -1,0 +1,65 @@
+# Python bytecode & caches
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# FlashCUA runtime guards & ephemeral caches
+.flashcua_shm_guard/
+flashcua_runs/
+*.lock
+
+# Large media, raw frames, videos, & checkpoints (never commit raw artifacts)
+*.jpg
+*.jpeg
+*.png
+*.webp
+*.mp4
+*.webm
+*.avi
+*.pt
+*.pth
+*.safetensors
+*.bin
+*.ckpt
+*.npz
+*.npy
+*.pkl
+*.h5
+*.hdf5
+*.tar
+*.tar.gz
+*.tgz
+*.zip
+checkpoints/
+frames/
+rollouts/
+logs/
+*.log
+
+# Secrets, tokens, & environment files
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.secret
+*_token*
+*api_key*
+credentials*.json
+client_secret*.json
+hosts.yml
+
+# OS / editor noise
+.DS_Store
+*.swp
+*.swo
+*~
