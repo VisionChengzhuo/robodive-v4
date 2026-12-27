@@ -1,0 +1,2438 @@
+{
+  "runs": [
+    {
+      "label": "R2_full",
+      "run_dir": "/mnt/project/humanoid-vla/tcz/flashcua_runs/h200_w2_lp2_a6_96",
+      "episodes": 87,
+      "manifest_total": 96,
+      "coverage": 0.90625,
+      "missing_episodes": [
+        {
+          "task": "libero_10_t8_D09",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_10_t8_D12",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_10_t8_D16",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_goal_t6_D12",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_goal_t6_D16",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_object_t8_D12",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_object_t8_D16",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_spatial_t8_D12",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_spatial_t8_D16",
+          "seed": 152,
+          "layout": null
+        }
+      ],
+      "episode_keys": [
+        [
+          "libero_10_t5_BASE",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t5_D04",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t5_D08",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t5_D11",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t5_D15",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t5_D20",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t5_S01",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t5_S04",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t5_S08",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t5_S11",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t5_S15",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t5_S19",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t5_S22",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t8_BASE",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t8_D04",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t8_S03",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t8_S08",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t8_S11",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t8_S15",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t8_S19",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t8_S22",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t3_BASE",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t3_D02",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t3_D05",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t3_D09",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t3_D13",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t3_D16",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t3_S01",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t3_S04",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t3_S09",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t3_S13",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t3_S16",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t3_S20",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t6_BASE",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t6_D01",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t6_D05",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t6_D08",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t6_S01",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t6_S05",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t6_S08",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t6_S12",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t6_S16",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t6_S19",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t1_BASE",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t1_D01",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t1_D05",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t1_D08",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t1_D12",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t1_D16",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t1_S01",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t1_S04",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t1_S08",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t1_S12",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t1_S15",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t1_S19",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t8_BASE",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t8_D01",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t8_D05",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t8_D08",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t8_S01",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t8_S04",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t8_S08",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t8_S12",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t8_S15",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t8_S19",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t0_BASE",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t0_D01",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t0_D05",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t0_D09",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t0_D12",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t0_D16",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t0_S01",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t0_S05",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t0_S09",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t0_S12",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t0_S16",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t0_S20",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t8_BASE",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t8_D01",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t8_D05",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t8_D09",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t8_S01",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t8_S05",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t8_S09",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t8_S12",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t8_S16",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t8_S20",
+          152,
+          null,
+          "liberopro2"
+        ]
+      ],
+      "success_count": 14,
+      "success_rate": 0.16091954022988506,
+      "mean_wall_s": 77.07931034482758,
+      "median_wall_s": 68.3,
+      "succ_wall_s": 71.05,
+      "mean_turns": 20.804597701149426,
+      "total_turns": 1810,
+      "mean_prompt_tokens": 303602.3333333333,
+      "mean_completion_tokens": 2173.632183908046,
+      "total_tokens": 26602509,
+      "total_cached_tokens": 0,
+      "mean_prefix_cache_hit_rate": 0.0,
+      "mean_ttft_s": 0.2784459461847554,
+      "ttft_measured_episodes": 87,
+      "mean_sim_dispatch_s": null,
+      "mean_sam3_s": null,
+      "mean_attach_encode_s": null,
+      "mean_llm_decode_s": null,
+      "telemetry_episodes": 87,
+      "telemetry_coverage_frac": 1.0,
+      "jpeg_payload_episodes": 87,
+      "jpeg_payload_coverage_frac": 1.0,
+      "mean_wire_bytes": 496690.4942528736,
+      "mean_jpeg_payload_bytes": 372387.1609195402,
+      "mean_visual_tokens_est": 2358.4712643678163,
+      "r2_mode": "full",
+      "mean_static_wire_bytes": 496690.4942528736,
+      "mean_moving_wire_bytes": 0.0,
+      "mean_static_jpeg_payload_bytes": 372387.1609195402,
+      "mean_moving_jpeg_payload_bytes": 0.0,
+      "mean_static_visual_tokens_est": 2358.4712643678163,
+      "mean_moving_visual_tokens_est": 0.0,
+      "stream_aborted_early_count": 236,
+      "dsl_expanded_count": 0,
+      "adaptive_escalations_count": 236,
+      "excluded_corrupt_count": 0,
+      "excluded_corrupt_files": [],
+      "speedup_vs_baseline": 1.0,
+      "sr_delta_pp": 0.0
+    },
+    {
+      "label": "R2_homography_delta",
+      "run_dir": "/mnt/project/humanoid-vla/tcz/flashcua_runs/h200_w2_lp2_a7_96",
+      "episodes": 86,
+      "manifest_total": 96,
+      "coverage": 0.8958333333333334,
+      "missing_episodes": [
+        {
+          "task": "libero_10_t8_D09",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_10_t8_D12",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_10_t8_D16",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_goal_t6_D08",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_goal_t6_D12",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_goal_t6_D16",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_object_t8_D12",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_object_t8_D16",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_spatial_t8_D12",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_spatial_t8_D16",
+          "seed": 152,
+          "layout": null
+        }
+      ],
+      "episode_keys": [
+        [
+          "libero_10_t5_BASE",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t5_D04",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t5_D08",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t5_D11",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t5_D15",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t5_D20",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t5_S01",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t5_S04",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t5_S08",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t5_S11",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t5_S15",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t5_S19",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t5_S22",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t8_BASE",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t8_D04",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t8_S03",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t8_S08",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t8_S11",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t8_S15",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t8_S19",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t8_S22",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t3_BASE",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t3_D02",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t3_D05",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t3_D09",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t3_D13",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t3_D16",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t3_S01",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t3_S04",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t3_S09",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t3_S13",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t3_S16",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t3_S20",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t6_BASE",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t6_D01",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t6_D05",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t6_S01",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t6_S05",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t6_S08",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t6_S12",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t6_S16",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t6_S19",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t1_BASE",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t1_D01",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t1_D05",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t1_D08",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t1_D12",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t1_D16",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t1_S01",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t1_S04",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t1_S08",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t1_S12",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t1_S15",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t1_S19",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t8_BASE",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t8_D01",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t8_D05",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t8_D08",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t8_S01",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t8_S04",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t8_S08",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t8_S12",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t8_S15",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t8_S19",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t0_BASE",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t0_D01",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t0_D05",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t0_D09",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t0_D12",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t0_D16",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t0_S01",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t0_S05",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t0_S09",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t0_S12",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t0_S16",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t0_S20",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t8_BASE",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t8_D01",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t8_D05",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t8_D09",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t8_S01",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t8_S05",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t8_S09",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t8_S12",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t8_S16",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t8_S20",
+          152,
+          null,
+          "liberopro2"
+        ]
+      ],
+      "success_count": 11,
+      "success_rate": 0.12790697674418605,
+      "mean_wall_s": 78.39767441860465,
+      "median_wall_s": 74.85,
+      "succ_wall_s": 51.72727272727273,
+      "mean_turns": 20.46511627906977,
+      "total_turns": 1760,
+      "mean_prompt_tokens": 310922.1046511628,
+      "mean_completion_tokens": 2308.1744186046512,
+      "total_tokens": 26937804,
+      "total_cached_tokens": 0,
+      "mean_prefix_cache_hit_rate": 0.0,
+      "mean_ttft_s": 0.27650281804001153,
+      "ttft_measured_episodes": 86,
+      "mean_sim_dispatch_s": null,
+      "mean_sam3_s": null,
+      "mean_attach_encode_s": null,
+      "mean_llm_decode_s": null,
+      "telemetry_episodes": 86,
+      "telemetry_coverage_frac": 1.0,
+      "jpeg_payload_episodes": 86,
+      "jpeg_payload_coverage_frac": 1.0,
+      "mean_wire_bytes": 304279.6395348837,
+      "mean_jpeg_payload_bytes": 228098.66279069768,
+      "mean_visual_tokens_est": 1958.9883720930231,
+      "r2_mode": "homography_delta",
+      "mean_static_wire_bytes": 304279.6395348837,
+      "mean_moving_wire_bytes": 0.0,
+      "mean_static_jpeg_payload_bytes": 228098.66279069768,
+      "mean_moving_jpeg_payload_bytes": 0.0,
+      "mean_static_visual_tokens_est": 1958.9883720930231,
+      "mean_moving_visual_tokens_est": 0.0,
+      "stream_aborted_early_count": 221,
+      "dsl_expanded_count": 0,
+      "adaptive_escalations_count": 237,
+      "excluded_corrupt_count": 0,
+      "excluded_corrupt_files": [],
+      "speedup_vs_baseline": 0.9831836328876585,
+      "sr_delta_pp": -3.3012563485699005
+    },
+    {
+      "label": "R2_foveated_roi",
+      "run_dir": "/mnt/project/humanoid-vla/tcz/flashcua_runs/h200_w2_lp2_a7fr_96",
+      "episodes": 84,
+      "manifest_total": 96,
+      "coverage": 0.875,
+      "missing_episodes": [
+        {
+          "task": "libero_10_t8_D09",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_10_t8_D12",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_10_t8_D16",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_goal_t6_D08",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_goal_t6_D12",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_goal_t6_D16",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_object_t8_D08",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_object_t8_D12",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_object_t8_D16",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_spatial_t8_D09",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_spatial_t8_D12",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_spatial_t8_D16",
+          "seed": 152,
+          "layout": null
+        }
+      ],
+      "episode_keys": [
+        [
+          "libero_10_t5_BASE",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t5_D04",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t5_D08",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t5_D11",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t5_D15",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t5_D20",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t5_S01",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t5_S04",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t5_S08",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t5_S11",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t5_S15",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t5_S19",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t5_S22",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t8_BASE",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t8_D04",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t8_S03",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t8_S08",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t8_S11",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t8_S15",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t8_S19",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t8_S22",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t3_BASE",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t3_D02",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t3_D05",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t3_D09",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t3_D13",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t3_D16",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t3_S01",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t3_S04",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t3_S09",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t3_S13",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t3_S16",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t3_S20",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t6_BASE",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t6_D01",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t6_D05",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t6_S01",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t6_S05",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t6_S08",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t6_S12",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t6_S16",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t6_S19",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t1_BASE",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t1_D01",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t1_D05",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t1_D08",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t1_D12",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t1_D16",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t1_S01",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t1_S04",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t1_S08",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t1_S12",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t1_S15",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t1_S19",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t8_BASE",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t8_D01",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t8_D05",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t8_S01",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t8_S04",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t8_S08",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t8_S12",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t8_S15",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t8_S19",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t0_BASE",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t0_D01",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t0_D05",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t0_D09",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t0_D12",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t0_D16",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t0_S01",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t0_S05",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t0_S09",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t0_S12",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t0_S16",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t0_S20",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t8_BASE",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t8_D01",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t8_D05",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t8_S01",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t8_S05",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t8_S09",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t8_S12",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t8_S16",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t8_S20",
+          152,
+          null,
+          "liberopro2"
+        ]
+      ],
+      "success_count": 8,
+      "success_rate": 0.09523809523809523,
+      "mean_wall_s": 80.03690476190476,
+      "median_wall_s": 76.0,
+      "succ_wall_s": 56.975,
+      "mean_turns": 22.297619047619047,
+      "total_turns": 1873,
+      "mean_prompt_tokens": 342019.04761904763,
+      "mean_completion_tokens": 2507.4523809523807,
+      "total_tokens": 28940226,
+      "total_cached_tokens": 0,
+      "mean_prefix_cache_hit_rate": 0.0,
+      "mean_ttft_s": 0.28115613809798884,
+      "ttft_measured_episodes": 84,
+      "mean_sim_dispatch_s": null,
+      "mean_sam3_s": null,
+      "mean_attach_encode_s": null,
+      "mean_llm_decode_s": null,
+      "telemetry_episodes": 84,
+      "telemetry_coverage_frac": 1.0,
+      "jpeg_payload_episodes": 84,
+      "jpeg_payload_coverage_frac": 1.0,
+      "mean_wire_bytes": 429423.3333333333,
+      "mean_jpeg_payload_bytes": 321888.5119047619,
+      "mean_visual_tokens_est": 2289.7380952380954,
+      "r2_mode": "foveated_roi",
+      "mean_static_wire_bytes": 429423.3333333333,
+      "mean_moving_wire_bytes": 0.0,
+      "mean_static_jpeg_payload_bytes": 321888.5119047619,
+      "mean_moving_jpeg_payload_bytes": 0.0,
+      "mean_static_visual_tokens_est": 2289.7380952380954,
+      "mean_moving_visual_tokens_est": 0.0,
+      "stream_aborted_early_count": 230,
+      "dsl_expanded_count": 0,
+      "adaptive_escalations_count": 233,
+      "excluded_corrupt_count": 0,
+      "excluded_corrupt_files": [],
+      "speedup_vs_baseline": 0.9630471165036243,
+      "sr_delta_pp": -6.568144499178982
+    },
+    {
+      "label": "R2_naive_diff",
+      "run_dir": "/mnt/project/humanoid-vla/tcz/flashcua_runs/h200_w2_lp2_a7nd_96",
+      "episodes": 57,
+      "manifest_total": 96,
+      "coverage": 0.59375,
+      "missing_episodes": [
+        {
+          "task": "libero_10_t8_D04",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_10_t8_D09",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_10_t8_D12",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_10_t8_D16",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_10_t8_S03",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_10_t8_S08",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_10_t8_S11",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_10_t8_S15",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_10_t8_S19",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_10_t8_S22",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_goal_t6_D01",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_goal_t6_D05",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_goal_t6_D08",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_goal_t6_D12",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_goal_t6_D16",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_goal_t6_S05",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_goal_t6_S08",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_goal_t6_S12",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_goal_t6_S16",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_goal_t6_S19",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_object_t8_D01",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_object_t8_D05",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_object_t8_D08",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_object_t8_D12",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_object_t8_D16",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_object_t8_S04",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_object_t8_S08",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_object_t8_S12",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_object_t8_S15",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_object_t8_S19",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_spatial_t8_D01",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_spatial_t8_D05",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_spatial_t8_D09",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_spatial_t8_D12",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_spatial_t8_D16",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_spatial_t8_S09",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_spatial_t8_S12",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_spatial_t8_S16",
+          "seed": 152,
+          "layout": null
+        },
+        {
+          "task": "libero_spatial_t8_S20",
+          "seed": 152,
+          "layout": null
+        }
+      ],
+      "episode_keys": [
+        [
+          "libero_10_t5_BASE",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t5_D04",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t5_D08",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t5_D11",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t5_D15",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t5_D20",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t5_S01",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t5_S04",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t5_S08",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t5_S11",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t5_S15",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t5_S19",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t5_S22",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_10_t8_BASE",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t3_BASE",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t3_D02",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t3_D05",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t3_D09",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t3_D13",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t3_D16",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t3_S01",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t3_S04",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t3_S09",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t3_S13",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t3_S16",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t3_S20",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t6_BASE",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_goal_t6_S01",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t1_BASE",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t1_D01",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t1_D05",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t1_D08",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t1_D12",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t1_D16",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t1_S01",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t1_S04",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t1_S08",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t1_S12",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t1_S15",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t1_S19",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t8_BASE",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_object_t8_S01",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t0_BASE",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t0_D01",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t0_D05",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t0_D09",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t0_D12",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t0_D16",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t0_S01",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t0_S05",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t0_S09",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t0_S12",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t0_S16",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t0_S20",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t8_BASE",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t8_S01",
+          152,
+          null,
+          "liberopro2"
+        ],
+        [
+          "libero_spatial_t8_S05",
+          152,
+          null,
+          "liberopro2"
+        ]
+      ],
+      "success_count": 5,
+      "success_rate": 0.08771929824561403,
+      "mean_wall_s": 74.97894736842106,
+      "median_wall_s": 72.0,
+      "succ_wall_s": 53.379999999999995,
+      "mean_turns": 21.789473684210527,
+      "total_turns": 1242,
+      "mean_prompt_tokens": 325314.0,
+      "mean_completion_tokens": 2389.9122807017543,
+      "total_tokens": 18679123,
+      "total_cached_tokens": 0,
+      "mean_prefix_cache_hit_rate": 0.0,
+      "mean_ttft_s": 0.2694734255486456,
+      "ttft_measured_episodes": 57,
+      "mean_sim_dispatch_s": null,
+      "mean_sam3_s": null,
+      "mean_attach_encode_s": null,
+      "mean_llm_decode_s": null,
+      "telemetry_episodes": 57,
+      "telemetry_coverage_frac": 1.0,
+      "jpeg_payload_episodes": 57,
+      "jpeg_payload_coverage_frac": 1.0,
+      "mean_wire_bytes": 306746.8596491228,
+      "mean_jpeg_payload_bytes": 229947.24561403508,
+      "mean_visual_tokens_est": 2047.1929824561403,
+      "r2_mode": "naive_diff",
+      "mean_static_wire_bytes": 306746.8596491228,
+      "mean_moving_wire_bytes": 0.0,
+      "mean_static_jpeg_payload_bytes": 229947.24561403508,
+      "mean_moving_jpeg_payload_bytes": 0.0,
+      "mean_static_visual_tokens_est": 2047.1929824561403,
+      "mean_moving_visual_tokens_est": 0.0,
+      "stream_aborted_early_count": 140,
+      "dsl_expanded_count": 0,
+      "adaptive_escalations_count": 140,
+      "excluded_corrupt_count": 0,
+      "excluded_corrupt_files": [],
+      "speedup_vs_baseline": 1.0280127029002695,
+      "sr_delta_pp": -7.320024198427102
+    }
+  ]
+}

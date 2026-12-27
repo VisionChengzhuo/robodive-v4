@@ -4,28 +4,28 @@ Pure-harness FlashCUA-style acceleration prototype for Robot-Use Agents (**RUAs*
 
 ## Architecture Overview
 
-`flashcua_rua` wraps existing HexaShell / RoboDojo runners non-invasively while targeting >=4× end-to-end episode wall-clock speedup with zero success-rate degradation:
+`flashcua_rua` wraps existing HexaShell / RoboDojo runners non-invasively to accelerate `SenseNova-RoboRSI-27B` without model training. Empirically across Wave 1–5 (`docs/ablation_report.md`), pure-harness optimizations achieved **`2.48×` same-hardware speedup on Yinhe H200 `coloc`** (`203.68s -> 82.02s`, alongside `1.93×` pure HW upgrade `5kpro -> H200`) and **`2.11×–2.26×` on `5kpro`** (`2.11×` at `+2.08 pp` SR); `A6 adapt+hist` reached `3.49×` vs `v354` (`4.79×` paired both-succeeded) with an `adaptive_turn1` SR trade-off (`8.85%` vs `20.06%`), while `A6 low+hist` preserved SR parity (`17.71%`; exact `5/30 = 16.7%` on `keys30` at `1.37×` vs `v354`). **Co-achieving `>=4×` speedup AND zero SR loss simultaneously requires lightweight SFT/FP8 calibration.**
 
 - **`flashcua_rua/config.py`**: Typed `HarnessConfig` and ablation preset builder (`A0_serial`, `A1`–`A7`), enforcing strict rejection of forbidden `v3_async` / `decision2` / `cag` flags.
-- **`flashcua_rua/action_dsl.py`**: Compact FlashCUA `«...»` action DSL compiler (`!` single call, `>` sequential chaining, `|` parallel execution) compiling `find`, `measure`, `world`, `look`, `goto`, `grip`, `state`, and `finish`/`done` directly into guarded HexaShell Python (with `.ok`/`.holding`/`len(...)>0` fail-fast guards), plus compact raw-action prompt builder (`build_compact_system_prompt`).
-- **`flashcua_rua/context_compressor.py`**: Idle-time context compressor (`ContextCompressor`) performing batched KV-prefix-friendly image eviction (`images_max -> images_low`), `0.5×` intermediate frame downscaling (preserving pinned `start_*` / task-card frames and latest observations), stale tool-output/traceback pruning, and `preserve_thinking=True` empty `<think>` shell preservation.
-- **`flashcua_rua/stream_pipeline.py`**: Incremental JSON/AST parser (`IncrementalToolArgsParser`) and single-execution, fail-fast SSE streaming pipeline (`StreamPipeline`).
-- **`flashcua_rua/motion_transport.py`**: R2 camera-motion-compensated visual transport (`full`, `naive_diff`, `homography_delta`, `foveated_roi`) with gripper self-occlusion masking, TCP kinematics gating, keyframe fallbacks, and coordinate-ruler overlays.
-- **`flashcua_rua/vision_cache.py` & `flashcua_rua/serving_profile.py`**: Deterministic frame canonicalization for vLLM multimodal prefix caching plus a hardware-aware vLLM fallback ladder and `DFlash2` compatibility probe.
-- **`flashcua_rua/adapters/hexashell_hook.py`**: Non-invasive HexaShell `Episode` / `session.dispatch` hook for single-execution streaming, idle pre-encoding, and adaptive retry thinking escalation.
+- **`flashcua_rua/action_dsl.py`**: Compact FlashCUA `«...»` action DSL compiler (`!`, `>`, `|`) compiling into guarded HexaShell Python, plus `build_compact_system_prompt`. *(Empirical Wave 1–5 note: untrained `SenseNova-RoboRSI-27B` emitted `0.0%` `«...»` with `tools=[python, finish]` and collapsed to `2.94%` SR with `tools=[]`, so compact `«...»` requires SFT.)*
+- **`flashcua_rua/context_compressor.py`**: Idle-time context compressor (`ContextCompressor`) supporting `batched_only=True` gating (`images_max -> images_low`), `0.5×` intermediate frame downscaling, stale tool-output pruning, and `<think>` shell preservation. *(Under `--max-model-len 65536` on 40-turn LIBERO-Pro2, `batched_only=True` kept `comp_applied=0`, preserving `93.4%` KV prefix hit rates; `SenseNova-RoboRSI-27B` supports `262,144` native context.)*
+- **`flashcua_rua/stream_pipeline.py`**: Incremental JSON/AST parser (`IncrementalToolArgsParser`) and single-execution, fail-fast SSE streaming pipeline (`StreamPipeline`) handling standard `python(code)` XML/JSON SSE tool calls (`+4.12 pp` SR and `-12.0%` `succ_wall_s` vs non-streaming).
+- **`flashcua_rua/motion_transport.py`**: R2 camera-motion-compensated visual transport (`full`, `naive_diff`, `homography_delta`, `foveated_roi`); `homography_delta` cuts wire bytes `-38.7%` and vision tokens `-16.9%` (`51.73s` `succ_wall_s`), while `full` preserves `+3.3 pp` higher SR (`16.09%` vs `12.79%`).
+- **`flashcua_rua/vision_cache.py` & `flashcua_rua/serving_profile.py`**: Deterministic frame canonicalization for vLLM multimodal prefix caching (`85–95%` MM cache hit rate) plus vLLM fallback ladder (`bf16_plain` verified cleanest on H200/`5kpro` with `--gdn-prefill-backend triton` + `--enable-mamba-shared-prefix-checkpoint`) and `DFlash2` compatibility probe.
+- **`flashcua_rua/adapters/hexashell_hook.py`**: Non-invasive HexaShell `Episode` / `session.dispatch` hook for single-execution streaming, async vision/KV warmup (`AsyncVisionWarmupManager`), and adaptive retry thinking escalation.
 
-## Ablation Ladder (`A0`–`A7`)
+## Ablation Ladder (`A0`–`A7`) & Empirical Disposition
 
-| ID | Variant | Core Mechanism |
+| ID | Preset Variant (`config.py`) | Empirical Wave 1–5 Disposition (`docs/ablation_report.md`) |
 |---|---|---|
-| `A0_serial` | `baseline_serial` | Unmodified serial baseline (`K=1`, `medium`, `history_reasoning=True`, `90/60` images) |
-| `A1` | `clean_serial` | Pure `K=1` harness with `v3_async`/`CAG`/`Decision2`/`MC`/`JEV` removed |
-| `A2` | `A1 + compact_think` | `adaptive_turn1` thinking, `history_reasoning=False` (`preserve_thinking=True`), compact prompt |
-| `A3` | `A2 + action_dsl` | FlashCUA `«...»` raw action blocks (`!`, `>`, `\|`) + fail-fast guards |
-| `A4` | `A3 + serving_fast` | vLLM FP8 + KV FP8 + `ngram` + Mamba cache align + CUDA graphs + prefix/mm cache |
-| `A5` | `A4 + stream_pipe` | SSE incremental AST execution + fail-fast abort + `dispatch` pre-encode hooks |
-| `A6` | `A5 + idle_ctx_comp` | Idle-time batched eviction (`16 -> 8`), `0.5×` intermediate downscale, tool pruning |
-| `A7` | `A6 + r2_motion_tx` | Camera-motion-compensated visual transport (`homography_delta` / `foveated_roi`) |
+| `A0_serial` | `baseline_serial` (`K=1`, `medium`, `history_reasoning=True`, `90/60`) | Verified baseline (`5kpro 394.18s / 10.42%`, `H200 coloc 203.68s / 22.92%`) |
+| `A1` | `clean_serial` (`v3_async`/`CAG`/`Decision2`/`MC`/`JEV` removed) | Verified clean single-stream baseline |
+| `A2` | `A1 + compact_think` (`adaptive_turn1`, `history_reasoning=False` in preset) | `2.46×` H200 speed (`82.74s`); `history_reasoning=True` later proved **`+5.21 pp` to `+9.38 pp` SR** (`A2`–`A5` vs `A6`) |
+| `A3` | `A2 + action_dsl` (FlashCUA `«...»` raw action blocks) | **Requires SFT**: `0.0%` (`0/4,028`) `«...»` with tools; `2.94%` collapse with `tools=[]`. *(Note: `ablation_report.md` §4.1 `A3_context_comp` tested `idle_compress=True, stream=False`.)* |
+| `A4` | `A3 + serving_fast` (FP8 + KV-FP8 + `ngram` preset) | **`ngram` & uncalibrated FP8 failed**: `ngram` caused `11.5 aborts/ep`; uncalibrated `fp8_kvfp8_plain` dropped SR to `8.0%–8.3%`. Clean runs used **`bf16_plain` + GDN Triton**. |
+| `A5` | `A4 + stream_pipe` (SSE incremental AST execution + pre-encode) | **Verified win** (`stream=T` over `python(code)` XML SSE + `AsyncVisionWarmupManager`): `+4.12 pp` SR, `-12.0%` `succ_wall_s` |
+| `A6` | `A5 + idle_ctx_comp` (`batched_only=True`, `16 -> 8` cap) | **Best verified H200 configs (`bf16_plain`, `hist=T`)**: `adapt+hist` `2.48×` H200 / `3.49×` vs `v354` (`339ep`); `low+hist` `17.71%` SR (`comp_applied=0` under 40-turn cap) |
+| `A7` | `A6 + r2_motion_tx` (`homography_delta` / `foveated_roi`) | `homography_delta` saved `-38.7%` wire & `-16.9%` vis tok (`51.73s` succ); `full` preserved `+3.3 pp` SR |
 
 ## Hard Invariants
 
@@ -36,8 +36,9 @@ Pure-harness FlashCUA-style acceleration prototype for Robot-Use Agents (**RUAs*
 
 ## Verified Results, Timeline & Example Trajectories (`v4`)
 
-- **Results & Wave 1–5 Timeline**: [`docs/v4_results_and_timeline.md`](docs/v4_results_and_timeline.md)
-- **Raw Machine-Verified Summaries**: [`results/v4/h200_runs.json`](results/v4/h200_runs.json), [`results/v4/5kpro_runs.json`](results/v4/5kpro_runs.json), [`results/v4/official_baselines.json`](results/v4/official_baselines.json)
+- **Final Ablation & Speedup Report**: [`docs/ablation_report.md`](docs/ablation_report.md)
+- **Results Snapshot & Wave 1–5 Timeline**: [`docs/v4_results_and_timeline.md`](docs/v4_results_and_timeline.md)
+- **Machine-Verified Summaries**: [`results/v4/h200_runs_final.json`](results/v4/h200_runs_final.json), [`results/v4/5kpro_runs_final.json`](results/v4/5kpro_runs_final.json), [`results/v4/r1_ablation_summary.md`](results/v4/r1_ablation_summary.md), [`results/v4/r2_ablation_summary.md`](results/v4/r2_ablation_summary.md), [`results/v4/official_baselines.json`](results/v4/official_baselines.json)
 - **Real Example Trajectories (base64-stripped)**: [`examples/trajectories/README.md`](examples/trajectories/README.md) — 5 real episode walkthroughs & stripped JSON traces (`01` LIBERO-Pro2 `32.0s` fast success, `02` persistent-`<think>` recovery, `03` RoboDojo `official80-34` 49-turn success, `04` paired same-HW `A0_serial` vs `A6` `4.11×` comparison, `05` `ngram` corruption vs `bf16_plain` diagnostic).
 
 ## Literature

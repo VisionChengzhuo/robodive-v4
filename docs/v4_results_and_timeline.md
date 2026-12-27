@@ -1,6 +1,8 @@
-# FlashCUA-RUA v4 Verified Results & Wave 1-5 Timeline
+# FlashCUA-RUA v4 Verified Results & Wave 1-5 Timeline (Finalized 14:43Z)
 
-- **Snapshot Time**: 2026-12-27T11:35Z (metrics extracted directly from `/mnt/project/humanoid-vla/tcz/flashcua_runs/`, `/ytech_m2v8_hdd/tcz/flashcua_runs/`, and `/ytech_m2v8_hdd/tcz/agentic-rtc/runs/`)
+> **Status:** **Superseded / Finalized by [`docs/ablation_report.md`](./ablation_report.md).** All Wave 1–5 runs have completed or cleanly checkpointed as of `2026-12-27T14:43Z`, Yinhe H200 has `0` active jobs, and all `5kpro` GPUs `0..7` are restored to `100%` `gpu-workload`.
+
+- **Snapshot Time**: 2026-12-27T14:43Z (metrics extracted directly from `/mnt/project/humanoid-vla/tcz/flashcua_runs/`, `/ytech_m2v8_hdd/tcz/flashcua_runs/`, and `/ytech_m2v8_hdd/tcz/agentic-rtc/runs/`)
 - **Hardware Policy**: RTX 5000 Pro (`5kpro`, 8 GPUs) and Yinhe H200 (`NVIDIA L20X`, <= 16 concurrent GPUs via `yinhe_dlc_submit.py`). **Zero A800 GPUs used.**
 - **Pure Harness Policy**: Unmodified `SenseNova-RoboRSI-27B` weights, zero model training, zero `v3_async`/`CAG`/`Decision2`/`K=5 BoK`/`MC`/`S1`/`JEV`.
 
@@ -34,6 +36,16 @@
 | `h200_w4d_lp2_339_p1` | yinhe_h200 | LP2 339-p1 (84/85, missing libero_goal_t3_D02) | `bf16_plain` | 84 | 7/84 (8.33%) | 93.23 | 77.15 | 45.0 | 92.8% / 86.2% | True |
 | `h200_w4c_rd_a6_34_p1` | yinhe_h200 | RD 17/17 layout=10 max_turns=40 `A6` | `bf16_plain` | 17 | 1/17 (5.88%) | 158.19 | 158.5 | 24.8 | 91.2% / 76.6% | True |
 | `h200_w3_rd_a0s_34` | yinhe_h200 | RD 16/34 layout=10 `A0_serial` | `bf16_plain` | 16 | 1/16 (6.25%) | 333.48 | 330.15 | 43.1 | 96.4% / 95.3% | True |
+| `h200_w4d_lp2_339_merged` | yinhe_h200 | **Full LP2 339/339 (`coverage=1.0`) `A6` `adapt+hist` coloc** | `bf16_plain` | 339 | 30/339 (8.85%) | 83.98 | 75.70 | - | - | True |
+| `h200_lp2_a0s_96_merged` | yinhe_h200 | **Full LP2 96/96 (`coverage=1.0`) `A0_serial` coloc** | `bf16_plain` | 96 | 22/96 (22.92%) | 203.68 | 148.70 | - | - | True |
+| `h200_w4_lp2_a6_hist_96` | yinhe_h200 | **Full LP2 96/96 (`coverage=1.0`) `A6` `low+hist` coloc** | `bf16_plain` | 96 | 17/96 (17.71%) | 213.16 | 159.25 | 38.4 / 32.0 | 93.4% / 85.3% | True |
+| `h200_w5_lp2_a5_96` | yinhe_h200 | **Full LP2 96/96 (`coverage=1.0`) `A5` `stream+warmup` coloc** | `bf16_plain` | 96 | 9/96 (9.38%) | 88.77 | 74.40 | - | - | True |
+| `h200_w5_lp2_a3_96` | yinhe_h200 | LP2 95/96 `A3` non-streaming `adapt+hist` (`stream=False`) | `bf16_plain` | 95 | 5/95 (5.26%) | 87.95 | 75.00 | - | - | True |
+| `h200_w5_rd_off80_merged` | yinhe_h200 | **RD `official80-34` 33/34 (`coverage=0.971`) `A6` `low+hist`** | `bf16_plain` | 33 | 3/33 (9.09%) | 484.74 | 340.00 | - | - | True |
+| `h200_w5_rd_off80_adapt_merged` | yinhe_h200 | RD `official80-34` 32/34 (`coverage=0.941`) `A6` `adapt+hist` | `bf16_plain` | 32 | 0/32 (0.00%) | 264.42 | 233.60 | - | - | True |
+| `lp2_a6_nocp_5kpro_96` | kml_5kpro | 5kpro LP2 92/96 `A6` `nocp` | `bf16_plain` | 92 | 11/92 (11.96%) | 174.12 | 155.65 | - | - | True |
+| `lp2_a6_adapt_hist_5kpro_96` | kml_5kpro | **5kpro LP2 96/96 (`coverage=1.0`) `A6` `adapt+hist`** | `bf16_plain` | 96 | 12/96 (12.50%) | 186.87 | 160.75 | - | - | True |
+| `lp2_a6_fp8plain_low_5kpro_96` | kml_5kpro | 5kpro LP2 31/96 stopped checkpoint (`sm120` FP8) | `fp8_kvfp8_plain` | 31 | 6/31 (19.35%) | 382.05 | 347.30 | - | - | True |
 
 ## 3. R2 Camera-Motion & Checkpointed / Negative Ablations (H200 coloc)
 
@@ -48,19 +60,11 @@
 | `h200_w5_lp2_a6_fp8plain_low_96` | yinhe_h200 | Stopped negative ablation: uncalibrated FP8 low+hist (36/96) | `fp8_kvfp8_plain` | 36 | 3/36 (8.33%) | 154.77 | 121.75 | 85.9 | 90.7% / 86.1% | False |
 | `h200_w5_lp2_a6_fp8plain_adapt_96` | yinhe_h200 | Stopped negative ablation: uncalibrated FP8 adapt+hist (25/96) | `fp8_kvfp8_plain` | 25 | 2/25 (8.0%) | 78.67 | 80.9 | 50.4 | 89.5% / 87.5% | False |
 
-## 4. Currently In-Progress Runs (Snapshot 11:33Z - Do Not Cite as Final)
+## 4. Finalized Post-11:35Z Wave 5 Runs (Previously In-Progress — All Completed / Stopped by 14:43Z)
 
-| Run | Cluster | Configuration | Profile | Eps | SR | Mean (s) | Med (s) | Tok/s | Prefix / MM Hit | Summary |
-|---|---|---|---|---:|---:|---:|---:|---:|---|:---:|
-| `h200_w4_lp2_a6_hist_96` | yinhe_h200 | LP2 96ep `A6` low + hist_reason (running) | `bf16_plain` | 73 | 14/73 (19.18%) | 220.47 | 162.5 | 62.5 | 93.7% / 86.8% | False |
-| `h200_w4d_lp2_339_p2` | yinhe_h200 | LP2 339-p2 `A6` adaptive_turn1 + hist_reason (running) | `bf16_plain` | 49 | 4/49 (8.16%) | 85.02 | 79.7 | 44.5 | 92.4% / 84.8% | False |
-| `h200_w4d_lp2_339_p3` | yinhe_h200 | LP2 339-p3 `A6` adaptive_turn1 + hist_reason (running) | `bf16_plain` | 21 | 0/21 (0.0%) | 99.24 | 86.3 | 42.7 | 91.9% / 87.0% | False |
-| `h200_w4c_rd_a6_34_p2` | yinhe_h200 | RD p2 layout=10 max_turns=40 (16/17) | `bf16_plain` | 16 | 0/16 (0.0%) | 199.29 | 181.1 | 26.5 | 90.2% / 80.3% | False |
-| `h200_w5_rd_off80_p1` | yinhe_h200 | RD official80-34 p1 layout=0 max_turns=80 low+hist (running) | `bf16_plain` | 0 | 0/0 (0.0%) | 0.0 | 0.0 | - | - | False |
-| `h200_w5_rd_off80_p2` | yinhe_h200 | RD official80-34 p2 layout=0 max_turns=80 low+hist (booting) | `bf16_plain` | 0 | 0/0 (0.0%) | 0.0 | 0.0 | - | - | False |
-| `lp2_a6_nocp_5kpro_96` | kml_5kpro | 5kpro LP2 96ep `A6` nocp (running) | `-` | 56 | 7/56 (12.5%) | 176.6 | 144.9 | - | - | False |
-| `lp2_a6_adapt_hist_5kpro_96` | kml_5kpro | 5kpro LP2 96ep `A6` adaptive_turn1 + hist (running) | `-` | 34 | 3/34 (8.82%) | 204.43 | 192.3 | - | - | False |
-| `lp2_a6_fp8plain_low_5kpro_96` | kml_5kpro | 5kpro LP2 96ep `A6` fp8_kvfp8_plain low+hist (running) | `-` | 5 | 0/5 (0.0%) | 292.58 | 329.4 | - | - | False |
+All 9 runs listed as in-progress in the `11:35Z` mid-flight snapshot have finished (`summary.json` written; full metrics & paired speedup tables in `docs/ablation_report.md`):
+- **H200 Completions:** `h200_w4_lp2_a6_hist_96` (`96/96`, `17.71%`, `213.16s`), `h200_w4d_lp2_339_merged` (`339/339`, `8.85%`, `83.98s`), `h200_lp2_a0s_96_merged` (`96/96`, `22.92%`, `203.68s`), `h200_w5_lp2_a5_96` (`96/96`, `9.38%`, `88.77s`), `h200_w5_lp2_a3_96` (`95/96`, `5.26%`, `87.95s`), `h200_w5_rd_off80_merged` (`33/34`, `9.09%`, `484.74s` / `249.03s` succ), `h200_w5_rd_off80_adapt_merged` (`32/34`, `0.00%`, `264.42s`), `h200_w4c_rd_a6_34_p2` (`16/17`, `0.00%`, `199.29s`).
+- **`5kpro` Completions & Cluster Restoration:** `lp2_a6_nocp_5kpro_96` (`92/96`, `11.96%`, `174.12s`), `lp2_a6_adapt_hist_5kpro_96` (`96/96`, `12.50%`, `186.87s`), `lp2_a6_fp8plain_low_5kpro_96` (`31/96` cleanly stopped, `19.35%`, `382.05s`). All 8 `5kpro` GPUs (`0..7`) restored to `100%` `gpu-workload`, and Yinhe H200 `own_active_gpus = 0`.
 
 ## 5. Matched-Cohort Parity Proofs (Zero Selection Bias)
 
@@ -97,3 +101,4 @@
 - `08:21Z-09:19Z` **Wave 3 & Wave 4/4b (Literature-Audit Upgrades + Traps A-D)**: Completed `w3_lp2_a2_96` (`96/96`, `82.7s`), `w3_lp2_a6_nocp_96` (`96/96`, `79.7s`), `w4b_lp2_a6_96` (`96/96`, `81.7s`), `w3_rd_a0s_34` (`16/34`, `333.5s`); launched `w4_lp2_a6_hist_96` (`low+hist`, `19.2%`, `93.7%` prefix hit).
 - `09:44Z-11:09Z` **Wave 4c/4d (`budget_s+300s` Watchdog, `339-ep` Shards, `history_reasoning`)**: Completed `w4d_lp2_a6_adapt_hist_96` (`96/96`, `13.5%`, `82.0s`, `med=75.9s`), `w4d_lp2_339_p0` (`85/85`, `11.8%`, `82.7s`, `med=72.9s`), `w4d_lp2_339_p1` (`84/85`, `8.3%`, `93.2s`), `w4c_rd_a6_34_p1` (`17/17`, `5.9%`, `158.2s`); `p2` (`49/85`) & `p3` (`21/84`) active; `TP=2` (`w4d_lp2_a6_tp2_hist_96`) failed `multiproc_executor` under RO `/dev/shm`.
 - `10:36Z-11:32Z` **Wave 5 (`fp8_kvfp8_plain` + RoboDojo `official80-34`)**: Verified `fp8_kvfp8_plain` runs `85.9 tok/s` (`0` syntax aborts) on H200 and `37.6 tok/s` on `5kpro`, observed uncalibrated FP8 SR drop (`8.0-8.3%`) vs `bf16_plain` (`19.2%`), stopped H200 FP8 jobs (`dlcispnnvgoyhug0`, `dlc2zo1e3x64jnpe`) at `36/96` & `25/96` to maintain `<=16` H200 cap alongside external workspace job, and launched `bf16_plain` `w5_rd_off80_p1` (`dlc11edwjveurvah`) & `p2` (`dlc1ftu70rfwk4ps`) (`layout=0`, `--max-turns 80`, `low+hist`).
+- `11:35Z-14:43Z` **Final Wave 5 Completions, Backfill, Exports & Restoration**: Completed & merged `h200_w4d_lp2_339_merged` (`339/339`), `h200_lp2_a0s_96_merged` (`96/96`), `h200_w4_lp2_a6_hist_96` (`96/96`), `h200_w5_lp2_a5_96` (`96/96`), `h200_w5_lp2_a3_96` (`95/96`), `h200_w5_rd_off80_merged` (`33/34`, recovering `deposit_coin` + `put_bottles_into_dustbin` via `dlclwgm4rdwzjof2`), `lp2_a6_adapt_hist_5kpro_96` (`96/96`), and stopped `lp2_a6_fp8plain_low_5kpro_96` at `31/96`; exported 5 stripped trajectories (`trajectories/`), restored all `5kpro` GPUs `0..7` to `100%` `gpu-workload`, verified `own_active_gpus=0` on H200, and finalized `docs/ablation_report.md`.
