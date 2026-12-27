@@ -34,6 +34,12 @@ Pure-harness FlashCUA-style acceleration prototype for Robot-Use Agents (**RUAs*
 - **Compute policy**: Evaluated strictly on **RTX 5000 Pro** (`5kpro`) and **Yinhe DLC H200** (no A800 GPUs).
 - **KV-prefix stability**: `preserve_thinking=True` is kept enabled when `history_reasoning=False` so prior-turn `<think>\n\n</think>\n\n` prefixes remain byte-identical across turns.
 
+## Verified Results, Timeline & Example Trajectories (`v4`)
+
+- **Results & Wave 1–5 Timeline**: [`docs/v4_results_and_timeline.md`](docs/v4_results_and_timeline.md)
+- **Raw Machine-Verified Summaries**: [`results/v4/h200_runs.json`](results/v4/h200_runs.json), [`results/v4/5kpro_runs.json`](results/v4/5kpro_runs.json), [`results/v4/official_baselines.json`](results/v4/official_baselines.json)
+- **Real Example Trajectories (base64-stripped)**: [`examples/trajectories/README.md`](examples/trajectories/README.md) — 5 real episode walkthroughs & stripped JSON traces (`01` LIBERO-Pro2 `32.0s` fast success, `02` persistent-`<think>` recovery, `03` RoboDojo `official80-34` 49-turn success, `04` paired same-HW `A0_serial` vs `A6` `4.11×` comparison, `05` `ngram` corruption vs `bf16_plain` diagnostic).
+
 ## Literature
 
 See [`docs/literature_synthesis.md`](docs/literature_synthesis.md) for the grounded analysis of FlashCUA, ORA-Omni / Open-RUA, Fast-RUA (`arXiv:2612.06021`), and VLA-Cache / FlashVLA / StreamingVLA.
