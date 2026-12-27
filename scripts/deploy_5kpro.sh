@@ -49,6 +49,7 @@ R2_MODE=""
 THINKING_MODE=""
 HISTORY_REASONING=""
 COMPACT_PROMPT=""
+RAW_FLASHCUA_NO_TOOLS=""
 VLLM_EXTRA_ARGS=""
 JPEG_QUALITY="0"
 MAX_TOKENS="0"
@@ -136,6 +137,8 @@ while [[ $# -gt 0 ]]; do
     --history-reasoning) HISTORY_REASONING="true"; shift ;;
     --compact-prompt) COMPACT_PROMPT="true"; shift ;;
     --no-compact-prompt) COMPACT_PROMPT="false"; shift ;;
+    --raw-flashcua-no-tools) RAW_FLASHCUA_NO_TOOLS="true"; shift ;;
+    --no-raw-flashcua-no-tools) RAW_FLASHCUA_NO_TOOLS="false"; shift ;;
     --vllm-extra-args) VLLM_EXTRA_ARGS="$2"; shift 2 ;;
     --jpeg-quality) JPEG_QUALITY="$2"; shift 2 ;;
     --max-tokens) MAX_TOKENS="$2"; shift 2 ;;
@@ -310,6 +313,8 @@ EOF
   [[ "${HISTORY_REASONING}" == "true" ]] && REMOTE_CMD+=(--history-reasoning)
   [[ "${COMPACT_PROMPT}" == "true" ]] && REMOTE_CMD+=(--compact-prompt)
   [[ "${COMPACT_PROMPT}" == "false" ]] && REMOTE_CMD+=(--no-compact-prompt)
+  [[ "${RAW_FLASHCUA_NO_TOOLS}" == "true" ]] && REMOTE_CMD+=(--raw-flashcua-no-tools)
+  [[ "${RAW_FLASHCUA_NO_TOOLS}" == "false" ]] && REMOTE_CMD+=(--no-raw-flashcua-no-tools)
   [[ -n "${VLLM_EXTRA_ARGS}" ]] && REMOTE_CMD+=(--vllm-extra-args "${VLLM_EXTRA_ARGS}")
   [[ "${JPEG_QUALITY}" -gt 0 ]] && REMOTE_CMD+=(--jpeg-quality "${JPEG_QUALITY}")
   [[ "${MAX_TOKENS}" -gt 0 ]] && REMOTE_CMD+=(--max-tokens "${MAX_TOKENS}")
@@ -791,6 +796,8 @@ fi
 [[ "${HISTORY_REASONING}" == "true" ]] && EVAL_ARGS+=(--history-reasoning)
 [[ "${COMPACT_PROMPT}" == "true" ]] && EVAL_ARGS+=(--compact-prompt)
 [[ "${COMPACT_PROMPT}" == "false" ]] && EVAL_ARGS+=(--no-compact-prompt)
+[[ "${RAW_FLASHCUA_NO_TOOLS}" == "true" ]] && EVAL_ARGS+=(--raw-flashcua-no-tools)
+[[ "${RAW_FLASHCUA_NO_TOOLS}" == "false" ]] && EVAL_ARGS+=(--no-raw-flashcua-no-tools)
 [[ "${JPEG_QUALITY}" -gt 0 ]] && EVAL_ARGS+=(--jpeg-quality "${JPEG_QUALITY}")
 [[ "${MAX_TOKENS}" -gt 0 ]] && EVAL_ARGS+=(--max-tokens "${MAX_TOKENS}")
 [[ "${IMAGES_MAX}" -gt 0 ]] && EVAL_ARGS+=(--images-max "${IMAGES_MAX}")

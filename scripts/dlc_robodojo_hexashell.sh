@@ -29,6 +29,7 @@ R2_MODE="${R2_MODE:-}"
 THINKING_MODE="${THINKING_MODE:-}"
 HISTORY_REASONING="${HISTORY_REASONING:-}"
 COMPACT_PROMPT="${COMPACT_PROMPT:-}"
+RAW_FLASHCUA_NO_TOOLS="${RAW_FLASHCUA_NO_TOOLS:-}"
 JPEG_QUALITY="${JPEG_QUALITY:-0}"
 MAX_TOKENS="${MAX_TOKENS:-0}"
 IMAGES_MAX="${IMAGES_MAX:-0}"
@@ -91,6 +92,9 @@ while [[ $# -gt 0 ]]; do
     --history-reasoning) HISTORY_REASONING="true"; shift ;;
     --no-compact-prompt) COMPACT_PROMPT="false"; shift ;;
     --compact-prompt) COMPACT_PROMPT="true"; shift ;;
+    --raw-flashcua-no-tools) RAW_FLASHCUA_NO_TOOLS="true"; shift ;;
+    --no-raw-flashcua-no-tools) RAW_FLASHCUA_NO_TOOLS="false"; shift ;;
+    --max-model-len) MAX_MODEL_LEN="$2"; shift 2 ;;
     --jpeg-quality) JPEG_QUALITY="$2"; shift 2 ;;
     --max-tokens) MAX_TOKENS="$2"; shift 2 ;;
     --images-max) IMAGES_MAX="$2"; shift 2 ;;
@@ -625,6 +629,8 @@ fi
 [[ "${HISTORY_REASONING}" == "true" ]] && EVAL_ARGS+=(--history-reasoning)
 [[ "${COMPACT_PROMPT}" == "false" ]] && EVAL_ARGS+=(--no-compact-prompt)
 [[ "${COMPACT_PROMPT}" == "true" ]] && EVAL_ARGS+=(--compact-prompt)
+[[ "${RAW_FLASHCUA_NO_TOOLS}" == "true" ]] && EVAL_ARGS+=(--raw-flashcua-no-tools)
+[[ "${RAW_FLASHCUA_NO_TOOLS}" == "false" ]] && EVAL_ARGS+=(--no-raw-flashcua-no-tools)
 [[ "${JPEG_QUALITY}" -gt 0 ]] && EVAL_ARGS+=(--jpeg-quality "${JPEG_QUALITY}")
 [[ "${MAX_TOKENS}" -gt 0 ]] && EVAL_ARGS+=(--max-tokens "${MAX_TOKENS}")
 [[ "${IMAGES_MAX}" -gt 0 ]] && EVAL_ARGS+=(--images-max "${IMAGES_MAX}")

@@ -235,20 +235,22 @@ def validate_serving_profile_policy(prof: ServingProfile) -> ServingProfile:
         unknown_keys = set(prof.speculative_config.keys()) - _ALLOWED_SPEC_KEYS
         if unknown_keys:
             raise ValueError(f"Disallowed speculative_config keys: {sorted(unknown_keys)}")
-        if prof.speculative_config.get("method") != "ngram":
+        spec_method = prof.speculative_config.get("method")
+        if spec_method not in ("ngram", "qwen3_5_mtp"):
             raise ValueError(
-                f"Only speculative method='ngram' is allowed, got {prof.speculative_config.get('method')!r}"
+                f"Only speculative method in ('ngram', 'qwen3_5_mtp') is allowed, got {spec_method!r}"
             )
         n_tok = prof.speculative_config.get("num_speculative_tokens")
         if isinstance(n_tok, bool) or not isinstance(n_tok, int) or not (1 <= n_tok <= 8):
             raise ValueError(f"num_speculative_tokens must be int in [1, 8], got {n_tok!r}")
-        p_max = prof.speculative_config.get("prompt_lookup_max")
-        if isinstance(p_max, bool) or not isinstance(p_max, int) or not (1 <= p_max <= 16):
-            raise ValueError(f"prompt_lookup_max must be int in [1, 16], got {p_max!r}")
-        p_min = prof.speculative_config.get("prompt_lookup_min")
-        if p_min is not None:
-            if isinstance(p_min, bool) or not isinstance(p_min, int) or not (1 <= p_min <= p_max):
-                raise ValueError(f"prompt_lookup_min must be int in [1, {p_max}], got {p_min!r}")
+        if spec_method == "ngram":
+            p_max = prof.speculative_config.get("prompt_lookup_max")
+            if isinstance(p_max, bool) or not isinstance(p_max, int) or not (1 <= p_max <= 16):
+                raise ValueError(f"prompt_lookup_max must be int in [1, 16], got {p_max!r}")
+            p_min = prof.speculative_config.get("prompt_lookup_min")
+            if p_min is not None:
+                if isinstance(p_min, bool) or not isinstance(p_min, int) or not (1 <= p_min <= p_max):
+                    raise ValueError(f"prompt_lookup_min must be int in [1, {p_max}], got {p_min!r}")
 
     validate_extra_args(prof.extra_args)
     return prof
@@ -330,6 +332,7 @@ _EXPLICIT_BRANCH_LADDERS: Mapping[str, tuple[str, ...]] = MappingProxyType(
     {
         "fp8_kvfp8_plain": ("fp8_kvfp8_plain", "fp8_plain", "bf16_plain", "bf16_eager"),
         "fp8_plain": ("fp8_plain", "bf16_plain", "bf16_eager"),
+        "bf16_mtp": ("bf16_mtp", "bf16_plain", "bf16_eager"),
     }
 )
 

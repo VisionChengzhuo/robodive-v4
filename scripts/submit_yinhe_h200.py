@@ -86,6 +86,16 @@ def build_entry_command(args: argparse.Namespace) -> str:
         parts.append("--compact-prompt")
     elif args.compact_prompt is False:
         parts.append("--no-compact-prompt")
+    if args.raw_flashcua_no_tools is True:
+        parts.append("--raw-flashcua-no-tools")
+    elif args.raw_flashcua_no_tools is False:
+        parts.append("--no-raw-flashcua-no-tools")
+    if args.model_path:
+        parts.extend(["--model-path", _reject_shm(args.model_path, "model_path")])
+    if args.served_model_name:
+        parts.extend(["--served-model-name", args.served_model_name])
+    if args.max_model_len > 0:
+        parts.extend(["--max-model-len", str(args.max_model_len)])
     if args.jpeg_quality > 0:
         parts.extend(["--jpeg-quality", str(args.jpeg_quality)])
     if args.max_tokens > 0:
@@ -141,6 +151,11 @@ def _build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--no-history-reasoning", dest="history_reasoning", action="store_false")
     sp.add_argument("--compact-prompt", dest="compact_prompt", action="store_true", default=None)
     sp.add_argument("--no-compact-prompt", dest="compact_prompt", action="store_false")
+    sp.add_argument("--raw-flashcua-no-tools", dest="raw_flashcua_no_tools", action="store_true", default=None)
+    sp.add_argument("--no-raw-flashcua-no-tools", dest="raw_flashcua_no_tools", action="store_false")
+    sp.add_argument("--model-path", default="")
+    sp.add_argument("--served-model-name", default="")
+    sp.add_argument("--max-model-len", type=int, default=0)
     sp.add_argument("--jpeg-quality", type=int, default=0)
     sp.add_argument("--max-tokens", type=int, default=0)
     sp.add_argument("--images-max", type=int, default=0)

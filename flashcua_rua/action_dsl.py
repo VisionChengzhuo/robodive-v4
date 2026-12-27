@@ -21,6 +21,7 @@ from .config import HarnessConfig
 
 _ARM_LITERALS = frozenset({"'left'", '"left"', "'right'", '"right"'})
 _BARE_ARM_NAMES = frozenset({"left", "right"})
+_BARE_CAM_NAMES = frozenset({"agentview", "wrist", "head", "left_wrist", "right_wrist", "all", "left", "right"})
 _FENCE_RE = re.compile(r"^\s*```(?:python|py|ril|flashcua)?\s*$", re.IGNORECASE)
 _DELIM_PAIRS: dict[str, str] = {"(": ")", "[": "]", "{": "}"}
 
@@ -28,9 +29,30 @@ _DELIM_PAIRS: dict[str, str] = {"(": ")", "[": "]", "{": "}"}
 # 1. Canonical Gripper Classifier (Static & Dynamic)
 # ---------------------------------------------------------------------------
 
-_GRIPPER_CLOSE_STRINGS: tuple[str, ...] = ("close", "closed", "grasp")
+_GRIPPER_CLOSE_STRINGS: tuple[str, ...] = (
+    "close",
+    "closed",
+    "grasp",
+    "light",
+    "gentle",
+    "medium",
+    "firm",
+    "strong",
+)
 _GRIPPER_OPEN_STRINGS: tuple[str, ...] = ("open", "opened", "release")
-_CLOSE_FLAG_TRUE_STRINGS: tuple[str, ...] = ("true", "1", "yes", "close", "closed", "grasp")
+_CLOSE_FLAG_TRUE_STRINGS: tuple[str, ...] = (
+    "true",
+    "1",
+    "yes",
+    "close",
+    "closed",
+    "grasp",
+    "light",
+    "gentle",
+    "medium",
+    "firm",
+    "strong",
+)
 _CLOSE_FLAG_FALSE_STRINGS: tuple[str, ...] = ("false", "0", "no", "open", "opened", "release")
 _GRIPPER_CLOSE_THRESHOLD = 0.03
 
@@ -223,9 +245,14 @@ def _find_block_close(text: str, open_idx: int) -> int:
     return -1
 
 
-def _strip_think_tags_outside_strings(text: str) -> str:
-    """Strip <think>...</think> and unterminated <think>... outside Python strings/comments."""
-    if "<think>" not in text.lower():
+def _strip_tagged_block_outside_strings(text: str, tag: str) -> str:
+    """Strip <tag>...</tag> (and unterminated <tag>...) outside Python strings/comments."""
+    open_tag = f"<{tag}>"
+    close_tag = f"</{tag}>"
+    open_len = len(open_tag)
+    close_len = len(close_tag)
+    low_text = text.lower()
+    if open_tag not in low_text:
         return text
     out: list[str] = []
     n = len(text)
@@ -253,15 +280,21 @@ def _strip_think_tags_outside_strings(text: str) -> str:
             out.append(text[i:next_i])
             i = next_i
             continue
-        if text[i] == "<" and text[i : i + 7].lower() == "<think>":
-            close_idx = text.lower().find("</think>", i + 7)
+        if text[i] == "<" and low_text[i : i + open_len] == open_tag:
+            close_idx = low_text.find(close_tag, i + open_len)
             if close_idx == -1:
                 break
-            i = close_idx + len("</think>")
+            i = close_idx + close_len
             continue
         out.append(text[i])
         i += 1
     return "".join(out)
+
+
+def _strip_think_tags_outside_strings(text: str) -> str:
+    """Strip <think>...</think> and <state>...</state> outside Python strings/comments."""
+    stripped = _strip_tagged_block_outside_strings(text, "think")
+    return _strip_tagged_block_outside_strings(stripped, "state")
 
 
 def _scan_flashcua_blocks_stateful(
@@ -417,10 +450,10 @@ def count_flashcua_actions(text: str, *, dual_arm: bool | None = None) -> int:
 # ---------------------------------------------------------------------------
 
 _ALLOWED_ACTION_KWARGS: dict[str, frozenset[str]] = {
-    "find": frozenset({"cam", "camera", "query", "text"}),
+    "find": frozenset({"cam", "camera", "query", "text", "at", "box"}),
     "measure": frozenset({"target", "cam", "camera", "uv", "xy", "pixel"}),
-    "world": frozenset({"cam", "camera", "uv", "xy", "pixel"}),
-    "look": frozenset({"cam", "camera", "target", "mode", "focus", "crop", "roi"}),
+    "world": frozenset({"cam", "camera", "uv", "xy", "pixel", "z", "pair"}),
+    "look": frozenset({"cam", "camera", "target", "mode", "focus", "crop", "roi", "zoom", "tile", "grid", "masks", "marks"}),
     "goto": frozenset(
         {
             "arm",
@@ -429,6 +462,7 @@ _ALLOWED_ACTION_KWARGS: dict[str, frozenset[str]] = {
             "pose",
             "target",
             "position",
+            "by",
             "yaw",
             "pitch",
             "roll",
@@ -446,15 +480,24 @@ _ALLOWED_ACTION_KWARGS: dict[str, frozenset[str]] = {
             "rel",
             "relative",
             "frame",
+            "grip",
+            "path",
+            "contact",
+            "dry_run",
+            "gentle",
         }
     ),
     "grip": frozenset({"arm", "opening", "open", "width", "close", "wait", "blocking", "speed"}),
+    "wait": frozenset({"steps", "seconds", "s"}),
+    "home": frozenset({"arm"}),
+    "arc": frozenset({"arm", "axis", "angle", "radius", "steps", "speed", "path", "contact", "gentle"}),
+    "drive": frozenset({"left", "forward", "to", "heading", "speed"}),
     "state": frozenset(),
     "finish": frozenset({"ok", "success", "summary", "message", "result"}),
     "done": frozenset({"summary", "message", "result"}),
 }
 _OPEN_KWARG_KEYS: tuple[str, ...] = ("opening", "open", "width", "close")
-_TARGET_KWARG_KEYS: tuple[str, ...] = ("xyz", "pos", "pose", "target", "position")
+_TARGET_KWARG_KEYS: tuple[str, ...] = ("xyz", "pos", "pose", "target", "position", "by")
 _ORIENT_ALIAS_KEYS: tuple[str, ...] = ("rpy", "quat", "euler", "rot", "orientation")
 _SPEED_ALIAS_KEYS: tuple[str, ...] = ("speed", "vel", "velocity")
 _WAIT_ALIAS_KEYS: tuple[str, ...] = ("wait", "blocking")
@@ -527,6 +570,13 @@ def _normalize_arm_token(tok: str) -> str:
     return s
 
 
+def _normalize_cam_token(tok: str) -> str:
+    s = tok.strip()
+    if s in _BARE_CAM_NAMES:
+        return f"{s!r}"
+    return s
+
+
 def _is_arm_token(tok: str) -> bool:
     s = tok.strip()
     return s in _ARM_LITERALS or s in _BARE_ARM_NAMES
@@ -557,12 +607,15 @@ def _parse_and_validate_action(step_text: str, *, dual_arm: bool) -> _ParsedActi
     if name == "find":
         cam_kw = _validate_alias_group(kw_names, ("cam", "camera"), name, raw_args)
         qry_kw = _validate_alias_group(kw_names, ("query", "text"), name, raw_args)
+        has_locator = ("at" in seen_kws) or ("box" in seen_kws)
         if len(pos_args) > 2:
             raise ValueError(f"find! accepts at most 2 positional args, got {raw_args!r}")
         if (len(pos_args) >= 1 and cam_kw) or (len(pos_args) >= 2 and qry_kw):
             raise ValueError(f"Conflicting positional/keyword args in find!{raw_args}")
-        if len(pos_args) + len(kw_names) != 2:
+        if not has_locator and len(pos_args) + len(kw_names) != 2:
             raise ValueError(f"find!cam,query requires 2 arguments, got {raw_args!r}")
+        if has_locator and (len(pos_args) + (1 if cam_kw else 0)) < 1:
+            raise ValueError(f"find!cam,at=... requires a camera argument, got {raw_args!r}")
 
     elif name == "measure":
         cam_kw = _validate_alias_group(kw_names, ("cam", "camera"), name, raw_args)
@@ -583,6 +636,8 @@ def _parse_and_validate_action(step_text: str, *, dual_arm: bool) -> _ParsedActi
     elif name == "world":
         cam_kw = _validate_alias_group(kw_names, ("cam", "camera"), name, raw_args)
         uv_kw = _validate_alias_group(kw_names, ("uv", "xy", "pixel"), name, raw_args)
+        extra_world_kws = [k for k in kw_names if k in ("z", "pair")]
+        core_kw_count = len(kw_names) - len(extra_world_kws)
         if len(pos_args) > 3:
             raise ValueError(f"world! accepts at most 3 positional args, got {raw_args!r}")
         if len(pos_args) == 3:
@@ -591,7 +646,7 @@ def _parse_and_validate_action(step_text: str, *, dual_arm: bool) -> _ParsedActi
         else:
             if (len(pos_args) >= 1 and cam_kw) or (len(pos_args) >= 2 and uv_kw):
                 raise ValueError(f"Conflicting positional/keyword args in world!{raw_args}")
-            if len(pos_args) + len(kw_names) != 2:
+            if len(pos_args) + core_kw_count != 2:
                 raise ValueError(f"world!cam,u,v or world!cam,(u,v) requires cam and uv, got {raw_args!r}")
 
     elif name == "look":
@@ -667,6 +722,17 @@ def _parse_and_validate_action(step_text: str, *, dual_arm: bool) -> _ParsedActi
     elif name == "state":
         if pos_args or kw_pairs:
             raise ValueError(f"state! takes no arguments, got {raw_args!r}")
+
+    elif name == "wait":
+        if len(pos_args) > 1 or (len(pos_args) == 1 and kw_pairs):
+            raise ValueError(f"wait! accepts at most 1 argument, got {raw_args!r}")
+
+    elif name == "home":
+        if len(pos_args) > 1 or (len(pos_args) == 1 and "arm" in seen_kws):
+            raise ValueError(f"home! accepts at most 1 arm argument, got {raw_args!r}")
+
+    elif name in ("arc", "drive"):
+        pass
 
     elif name == "finish":
         ok_kw = _validate_alias_group(kw_names, ("ok", "success"), name, raw_args)
@@ -1385,12 +1451,17 @@ def compile_cumulative_statements(
     statements: Sequence[str],
     *,
     dual_arm: bool,
+    auto_print_unbound: bool = False,
 ) -> list[str]:
     """Compile cumulative statements with compiler-owned boundary tracking."""
     if not statements:
         return []
     if len(statements) == 1:
-        return [compile_ril_or_python(statements[0], dual_arm=dual_arm)]
+        return [
+            compile_ril_or_python(
+                statements[0], dual_arm=dual_arm, auto_print_unbound=auto_print_unbound
+            )
+        ]
     cleaned_inputs = [_strip_think_tags_outside_strings(str(s)) for s in statements]
     if not any(contains_flashcua_blocks(s) for s in cleaned_inputs):
         for s in cleaned_inputs:
@@ -1401,10 +1472,17 @@ def compile_cumulative_statements(
         _preprocess_flashcua_text(s) if contains_flashcua_blocks(s) else str(s)
         for s in cleaned_inputs
     ]
-    return _compile_statement_chunks(norm_chunks, dual_arm=dual_arm)
+    return _compile_statement_chunks(
+        norm_chunks, dual_arm=dual_arm, auto_print_unbound=auto_print_unbound
+    )
 
 
-def compile_ril_or_python(code_or_text: str, *, dual_arm: bool) -> str:
+def compile_ril_or_python(
+    code_or_text: str,
+    *,
+    dual_arm: bool,
+    auto_print_unbound: bool = False,
+) -> str:
     """Compile FlashCUA «...» action blocks (or pass pure Python unchanged)."""
     if not code_or_text:
         return code_or_text
@@ -1418,7 +1496,9 @@ def compile_ril_or_python(code_or_text: str, *, dual_arm: bool) -> str:
         return code_or_text
 
     normalized = _preprocess_flashcua_text(cleaned)
-    compiled_chunks = _compile_statement_chunks([normalized], dual_arm=dual_arm)
+    compiled_chunks = _compile_statement_chunks(
+        [normalized], dual_arm=dual_arm, auto_print_unbound=auto_print_unbound
+    )
     result = compiled_chunks[0] if compiled_chunks else ""
     if code_or_text.endswith("\n") and not result.endswith("\n"):
         result += "\n"
@@ -1599,8 +1679,9 @@ def _inline_action_expr(
         return f"(lambda _fc_v: _fc_v if ({cond}) else (_ for _ in ()).throw(RuntimeError({msg})))({call})"
 
     if act.name == "world":
-        if len(act.pos_args) == 3 and not act.kw_pairs:
-            call = f"robot.to_world({act.pos_args[0]}, ({act.pos_args[1]}, {act.pos_args[2]}))"
+        if len(act.pos_args) == 3:
+            extra_kw = [f"{k}={v}" for k, v in act.kw_pairs]
+            call = f"robot.to_world({', '.join([act.pos_args[0], f'({act.pos_args[1]}, {act.pos_args[2]})', *extra_kw])})"
         else:
             formatted = [*act.pos_args, *(f"{k}={v}" for k, v in act.kw_pairs)]
             call = f"robot.to_world({', '.join(formatted)})"
@@ -1619,6 +1700,20 @@ def _inline_action_expr(
 
     if act.name == "state":
         return "robot.state()"
+
+    if act.name == "wait":
+        formatted = [*act.pos_args, *(f"{k}={v}" for k, v in act.kw_pairs)]
+        return f"robot.wait({', '.join(formatted)})"
+
+    if act.name == "home":
+        pos_norm = [_normalize_arm_token(a) if _is_arm_token(a) else a for a in act.pos_args]
+        kw_norm = [(k, _normalize_arm_token(v) if k == "arm" else v) for k, v in act.kw_pairs]
+        formatted = [*pos_norm, *(f"{k}={v}" for k, v in kw_norm)]
+        return f"robot.home({', '.join(formatted)})"
+
+    if act.name in ("arc", "drive"):
+        formatted = [*act.pos_args, *(f"{k}={v}" for k, v in act.kw_pairs)]
+        return f"robot.{act.name}({', '.join(formatted)})"
 
     if act.name in ("finish", "done"):
         call, _ = _finish_call_and_should_guard(act)
@@ -1657,6 +1752,7 @@ def _compile_statement_chunks(
     chunks: Sequence[str],
     *,
     dual_arm: bool,
+    auto_print_unbound: bool = False,
 ) -> list[str]:
     """Compile chunks of FlashCUA/Python lines into guarded HexaShell Python."""
     lines_with_owner: list[tuple[int, str]] = []
@@ -2201,7 +2297,9 @@ def _compile_statement_chunks(
 
         if act.name == "find":
             assert t_var is not None
-            formatted = [*act.pos_args, *(f"{k}={v}" for k, v in act.kw_pairs)]
+            pos_norm = [_normalize_cam_token(act.pos_args[0]), *act.pos_args[1:]] if act.pos_args else []
+            kw_norm = [(k, _normalize_cam_token(v) if k in ("cam", "camera") else v) for k, v in act.kw_pairs]
+            formatted = [*pos_norm, *(f"{k}={v}" for k, v in kw_norm)]
             call_expr = f"robot.find({', '.join(formatted)})"
             if dest_lines is None and assign_target is not None:
                 _preserve_pending_rebind(
@@ -2211,6 +2309,8 @@ def _compile_statement_chunks(
                     preserve_outer=False,
                 )
             dest.append(f"{indent}{t_var} = {call_expr}")
+            if auto_print_unbound and assign_target is None:
+                dest.append(f"{indent}print({t_var})")
             if local_pending is not None:
                 local_pending[t_var] = "find"
             else:
@@ -2252,18 +2352,21 @@ def _compile_statement_chunks(
                         _flush_before_step(read_vs)
                     call_expr = f"robot.measure({act.pos_args[0]})"
             elif len(act.pos_args) == 3 and not act.kw_pairs:
+                cam_tok = _normalize_cam_token(act.pos_args[0])
                 call_expr = (
-                    f"robot.measure(({act.pos_args[0]}, ({act.pos_args[1]}, {act.pos_args[2]})))"
+                    f"robot.measure(({cam_tok}, ({act.pos_args[1]}, {act.pos_args[2]})))"
                 )
             elif len(act.pos_args) == 2 and not act.kw_pairs:
-                call_expr = f"robot.measure(({act.pos_args[0]}, {act.pos_args[1]}))"
+                cam_tok = _normalize_cam_token(act.pos_args[0])
+                call_expr = f"robot.measure(({cam_tok}, {act.pos_args[1]}))"
             elif "target" in kw_map:
                 read_vs = _extract_read_names(kw_map["target"])
                 if read_vs:
                     _flush_before_step(read_vs)
                 call_expr = f"robot.measure({kw_map['target']})"
             else:
-                cam_expr = act.pos_args[0] if act.pos_args else kw_map.get("cam") or kw_map.get("camera")
+                cam_raw = act.pos_args[0] if act.pos_args else kw_map.get("cam") or kw_map.get("camera")
+                cam_expr = _normalize_cam_token(cam_raw) if cam_raw is not None else cam_raw
                 uv_expr = (
                     act.pos_args[1]
                     if len(act.pos_args) >= 2
@@ -2279,6 +2382,8 @@ def _compile_statement_chunks(
                     preserve_outer=False,
                 )
             dest.append(f"{indent}{t_var} = {call_expr}")
+            if auto_print_unbound and assign_target is None:
+                dest.append(f"{indent}print({t_var})")
             if local_pending is not None:
                 local_pending[t_var] = "measure"
             else:
@@ -2287,10 +2392,14 @@ def _compile_statement_chunks(
 
         if act.name == "world":
             assert t_var is not None
-            if len(act.pos_args) == 3 and not act.kw_pairs:
-                call_expr = f"robot.to_world({act.pos_args[0]}, ({act.pos_args[1]}, {act.pos_args[2]}))"
+            if len(act.pos_args) == 3:
+                cam_tok = _normalize_cam_token(act.pos_args[0])
+                extra_kw = [f"{k}={v}" for k, v in act.kw_pairs]
+                call_expr = f"robot.to_world({', '.join([cam_tok, f'({act.pos_args[1]}, {act.pos_args[2]})', *extra_kw])})"
             else:
-                formatted = [*act.pos_args, *(f"{k}={v}" for k, v in act.kw_pairs)]
+                pos_norm = [_normalize_cam_token(act.pos_args[0]), *act.pos_args[1:]] if act.pos_args else []
+                kw_norm = [(k, _normalize_cam_token(v) if k in ("cam", "camera") else v) for k, v in act.kw_pairs]
+                formatted = [*pos_norm, *(f"{k}={v}" for k, v in kw_norm)]
                 call_expr = f"robot.to_world({', '.join(formatted)})"
             if dest_lines is None and assign_target is not None:
                 _preserve_pending_rebind(
@@ -2300,6 +2409,8 @@ def _compile_statement_chunks(
                     preserve_outer=False,
                 )
             dest.append(f"{indent}{t_var} = {call_expr}")
+            if auto_print_unbound and assign_target is None:
+                dest.append(f"{indent}print({t_var})")
             if local_pending is not None:
                 local_pending[t_var] = "to_world"
             else:
@@ -2308,10 +2419,13 @@ def _compile_statement_chunks(
 
         if act.name == "look":
             if len(act.pos_args) == 5 and not act.kw_pairs:
+                cam_tok = _normalize_cam_token(act.pos_args[0])
                 crop = f"({', '.join(act.pos_args[1:])})"
-                call_expr = f"robot.look({act.pos_args[0]}, {crop})"
+                call_expr = f"robot.look({cam_tok}, {crop})"
             else:
-                formatted = [*act.pos_args, *(f"{k}={v}" for k, v in act.kw_pairs)]
+                pos_norm = [_normalize_cam_token(act.pos_args[0]), *act.pos_args[1:]] if act.pos_args else []
+                kw_norm = [(k, _normalize_cam_token(v) if k in ("cam", "camera") else v) for k, v in act.kw_pairs]
+                formatted = [*pos_norm, *(f"{k}={v}" for k, v in kw_norm)]
                 call_expr = f"robot.look({', '.join(formatted)})"
             if assign_target is not None:
                 if dest_lines is None:
@@ -2328,7 +2442,25 @@ def _compile_statement_chunks(
                     _preserve_pending_rebind({assign_target} - generated_temp_vars, indent, indent_len)
                 dest.append(f"{indent}{assign_target} = {call_expr}")
             else:
-                dest.append(f"{indent}{call_expr}")
+                dest.append(f"{indent}print({call_expr})" if auto_print_unbound else f"{indent}{call_expr}")
+            return assign_target, local_last_find
+
+        if act.name in ("wait", "home", "arc", "drive"):
+            if act.name == "home":
+                pos_norm = [_normalize_arm_token(a) if _is_arm_token(a) else a for a in act.pos_args]
+                kw_norm = [(k, _normalize_arm_token(v) if k == "arm" else v) for k, v in act.kw_pairs]
+                formatted = [*pos_norm, *(f"{k}={v}" for k, v in kw_norm)]
+            else:
+                formatted = [*act.pos_args, *(f"{k}={v}" for k, v in act.kw_pairs)]
+            call_expr = f"robot.{act.name}({', '.join(formatted)})"
+            if act.name in ("home", "arc", "drive"):
+                _flush_before_step(None)
+            if assign_target is not None:
+                if dest_lines is None:
+                    _preserve_pending_rebind({assign_target} - generated_temp_vars, indent, indent_len)
+                dest.append(f"{indent}{assign_target} = {call_expr}")
+            else:
+                dest.append(f"{indent}print({call_expr})" if auto_print_unbound else f"{indent}{call_expr}")
             return assign_target, local_last_find
 
         if act.name in ("finish", "done"):
@@ -2356,6 +2488,8 @@ def _compile_statement_chunks(
                     preserve_outer=False,
                 )
             dest.append(f"{indent}{t_var} = {call_expr}")
+            if auto_print_unbound and assign_target is None:
+                dest.append(f"{indent}print({t_var})")
             if local_pending is not None:
                 local_pending[t_var] = "motion"
             else:
@@ -2387,6 +2521,8 @@ def _compile_statement_chunks(
                 call_expr = _build_grip_call(act, dual_arm=dual_arm)
                 g_kind = static_kind or "gripper"
             dest.append(f"{indent}{t_var} = {call_expr}")
+            if auto_print_unbound and assign_target is None:
+                dest.append(f"{indent}print({t_var})")
             if local_pending is not None:
                 local_pending[t_var] = g_kind
             else:
@@ -2446,6 +2582,8 @@ def _compile_statement_chunks(
             else:
                 _preserve_pending_rebind({t_var} - generated_temp_vars, indent, indent_len)
             out_lines.append(f"{indent}{t_var} = {both_call}")
+            if auto_print_unbound and assign_target is None:
+                out_lines.append(f"{indent}print({t_var})")
             _register_pending(t_var, "motion", indent, indent_len)
             for alias in alias_targets:
                 out_lines.append(f"{indent}{alias} = {t_var}")
@@ -2850,20 +2988,34 @@ def _ril_legend(*, dual_arm: bool, raw_only: bool = False) -> str:
     if raw_only:
         if dual_arm:
             return (
-                "FlashCUA actions (emit raw «...» blocks with !=call, >=then, |=parallel; no JSON/XML; "
-                "batch safe sequences with > and simultaneous dual-arm motions with | in 1 turn): "
-                '«find!"agentview","cup"» | «measure!"cup"» or «measure!"wrist",(320,240)» | '
-                '«world!"wrist",320,240» | «look!"wrist"» | «goto!left,0.35,0.18,0.12» | '
-                '«grip!left,0» | «goto!left,0.35,0.18,0.12 | goto!right,0.35,-0.18,0.12» | '
-                '«state!» | «finish!True,"summary"»'
+                "STRICT OUTPUT FORMAT (FlashCUA «...» protocol, NO JSON/XML/python() tool calls):\n"
+                "Every turn, output an optional 1-line `<state>phase=...; L=...; R=...; ok=1</state>` followed by "
+                "ONE raw `«...»` action block. Operators: `!` = call, `>` = sequential fail-fast chain, `|` = parallel dual-arm.\n"
+                "Primitives: find!cam,query | measure!\"obj\" or measure!cam,(u,v) | world!cam,u,v[,z=...] | "
+                "look!cam[,crop=...,zoom=...,tile=True] | goto!arm,x,y,z[,pitch=...,yaw=...,roll=...,grip=...,path=\"line\"] | "
+                "grip!arm,0 (close) or grip!arm,1 (open) | wait!steps | home![arm] | state! | finish!True,\"summary\"\n"
+                "Examples:\n"
+                "<state>phase=locate; L=idle; R=idle; ok=1</state>\n"
+                "«find!\"head\",\"red cup\" > measure! > look!\"head\",grid=True»\n"
+                "<state>phase=dual_move; L=cup; R=plate; ok=1</state>\n"
+                "«goto!left,0.35,0.18,0.12,pitch=90,yaw=0 | goto!right,0.35,-0.18,0.12,pitch=90,yaw=0»\n"
+                "<state>phase=grasp; L=at_cup; R=idle; ok=1</state>\n"
+                "«goto!left,0.35,0.18,0.05,path=\"line\" > grip!left,0 > goto!left,0.35,0.18,0.22»"
             )
         return (
-            "FlashCUA actions (emit raw «...» blocks with !=call, >=then, |=parallel; no JSON/XML; "
-            "batch safe consecutive actions with > in 1 turn): "
-            '«find!"wrist","book"» | «measure!"book"» or «measure!"wrist",(320,240)» | '
-            '«world!"wrist",320,240» | «look!"wrist"» | «goto!0.42,-0.11,0.18» | '
-            '«grip!0» | «state!» | «finish!True,"summary"» | '
-            'Example chain: «find!"wrist","book" > measure! > goto!0.42,-0.11,0.18 > grip!0»'
+            "STRICT OUTPUT FORMAT (FlashCUA «...» protocol, NO JSON/XML/python() tool calls):\n"
+            "Every turn, output an optional 1-line `<state>phase=...; obj=...; grip=...; ok=1</state>` followed by "
+            "ONE raw `«...»` action block. Operators: `!` = call, `>` = sequential fail-fast chain.\n"
+            "Primitives: find!cam,query | measure!\"obj\" or measure!cam,(u,v) | world!cam,u,v[,z=...] | "
+            "look!cam[,crop=...,zoom=...,tile=True,grid=True] | goto!x,y,z[,pitch=...,yaw=...,roll=...,grip=...,path=\"line\"] | "
+            "grip!0 (close) or grip!1 (open) | wait!steps | home! | state! | finish!True,\"summary\"\n"
+            "Examples:\n"
+            "<state>phase=locate; obj=book; grip=open; ok=1</state>\n"
+            "«find!\"agentview\",\"book\" > measure! > look!\"agentview\",grid=True»\n"
+            "<state>phase=grasp; obj=book@(0.42,-0.11,0.14); grip=open; ok=1</state>\n"
+            "«goto!0.42,-0.11,0.22,pitch=90,yaw=0 > goto!0.42,-0.11,0.14 > grip!0 > goto!0.42,-0.11,0.28»\n"
+            "<state>phase=done; obj=book@goal; grip=open; ok=1</state>\n"
+            "«finish!True,\"placed book on target\"»"
         )
     if dual_arm:
         return (

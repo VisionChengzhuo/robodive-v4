@@ -1,0 +1,100 @@
+# Qwen3.8-27B FlashCUA-RUA Bringup, Zero-Shot Compact Protocol Probe & SFT Dataset Report
+
+Date: 2026-12-28 (CST)  
+Model: `Qwen3.8-27B` (`model_type=qwen3_5`, `262144` max context, 15 native `mtp.*` weights with `mtp_num_hidden_layers=1`)  
+Test Gate: `289 / 289` `pytest` passed (`tests/test_qwen38_mtp_and_protocol.py` + full suite), `0` A800 GPUs used.
+
+---
+
+## 1. Frozen Compact Action Protocol (`flashcua_rua_v1`)
+
+Zero vocabulary expansion — uses existing tokenizer tokens (`«`, `»`, `!`, `>`, `|`, `<state>...</state>`) and `tools=[]`:
+
+```text
+<state>t=2; phase=grasp; hold=0; ok=1; budget=fast</state>
+«goto!0.646,-0.103,0.10,pitch=90,yaw=0,grip=1 > goto!0.646,-0.103,0.012 > grip!0»
+```
+
+- **Operators**: `!` action call, `>` sequential fail-fast chaining, `|` parallel dual-arm execution (`goto!left,... | goto!right,...` compiles to `robot.both(...)`).
+- **Frozen Primitives**: `find!`, `measure!`, `world!`, `look!`, `goto!`, `grip!` (`0`/`1`/`'light'`/`'firm'`/`'gentle'`), `wait!`, `home!`, `state!`, `arc!`, `drive!`, `finish!`, `done!`.
+- **Causal `<state>` Header**: Strictly derived from turn index and preceding observation/tool feedback (zero future leakage), stripped outside strings before Python compilation.
+
+### Real Harness Bugs Caught & Fixed During Bringup (`289/289` pytest)
+1. `flashcua_rua/stream_pipeline.py`: Normalized single-op fast-path perception args for `measure!` (`(cam, (u, v))` / `(cam, u, v)` → `((cam, (u, v)),)`) and `world!` (`(cam, u, v)` → `(cam, (u, v))`), eliminating `ArmHost._measure() takes 2 positional arguments but 3 were given`.
+2. `flashcua_rua/action_dsl.py` + `flashcua_rua/adapters/hexashell_hook.py`: Added `auto_print_unbound=True` when `raw_flashcua_no_tools=True` so unbound FlashCUA actions (`«measure!"bowl"»`, `«goto!...»`, `«grip!0»`, `«state!»`) print their HexaShell return objects instead of returning `(no output)`, while preserving streaming perception overlap.
+3. `flashcua_rua/action_dsl.py`: Added bare camera token auto-quoting (`agentview`, `wrist`, `head`, `left_wrist`, `right_wrist`, `all`) and HexaShell gripper force presets (`light`, `gentle`, `medium`, `firm`, `strong`).
+
+---
+
+## 2. Step 1 — `Qwen3.8-27B` Accelerated Harness + Native `bf16_mtp` Bringup
+
+Unlike `SenseNova-RoboRSI-27B` (which lacked MTP weights), `Qwen3.8-27B` ships with 15 real `mtp.*` weights (`mtp_num_hidden_layers=1`), enabling lossless native speculative decoding (`bf16_mtp`: `{"method": "qwen3_5_mtp", "num_speculative_tokens": 3}`).
+
+### 2.1 Lossless Native `bf16_mtp` Decode Throughput (Verified vLLM Engine Logs)
+
+| Cluster / GPU | Profile | Concurrent Reqs | Avg Decode Throughput | Mean Acceptance Length | Prefix / MM Cache Hit | Pure Lossless Speedup |
+|---|---|---:|---:|---:|---:|---:|
+| **Yinhe H200** (`L20X`, 143 GiB) | `bf16_plain` | 1 | `64.8 tok/s` | — | `90.3% / 89.5%` | `1.00×` |
+| **Yinhe H200** (`L20X`, 143 GiB) | **`bf16_mtp`** (`k=3`) | 1 | **`164.9 tok/s`** | **`3.00 – 3.04`** | `84.2% – 94.1%` | **`2.54×`** |
+| **KML `5kpro`** (`RTX PRO 5000 72GB`) | `bf16_plain` | 2 | `40.8 tok/s` | — | `86.9% / 83.8%` | `1.00×` |
+| **KML `5kpro`** (`RTX PRO 5000 72GB`) | **`bf16_mtp`** (`k=3`) | 2 | **`76.2 tok/s`** | **`2.93 – 2.99`** | `79.6% / 74.6%` | **`1.87×`** (2-req agg) |
+| **KML `5kpro`** (RoboDojo) | **`bf16_mtp`** (`k=3`) | 1 | **`45.7 – 47.4 tok/s`** | **`3.27 – 3.73`** (up to `91.1%` draft acc) | `88.0% – 92.6%` | **`~2.7×`** (1-req) |
+
+### 2.2 Yinhe H200 LIBERO-Pro2 (`liberopro2_official_96ep_stratified[:24]`) & RoboDojo (`official80`)
+
+| Run | Mode / Profile | Completed | Overall SR | Paired `n=8` SR | Paired `n=8` Mean Wall | Speedup vs `A0_serial` | Succ Wall | Mean Action Tokens |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| `q38_lp2_a0s_bf16_24` | `A0_serial` + `bf16_plain` | `8/24` | `2/8` (`25.0%`) | `2/8` (`25.0%`) | `527.8 s` | `1.00×` | `131.8 s` | `2,213` |
+| **`q38_lp2_a5_mtp_low_24`** | `A5` + **`bf16_mtp`** + `low+hist` | **`24/24`** | **`5/24` (`20.8%`)** | **`2/8` (`25.0%`)** | **`154.3 s`** | **`3.42×`** | **`86.5 s`** | `2,422` |
+| `q38_lp2_raw_mtp_low_24` | `A5` + **`bf16_mtp`** + `low+hist` + `--raw-flashcua-no-tools` | `23/24` | `1/23` (`4.3%`) | `1/8` (`12.5%`) | **`145.2 s`** | **`3.64×`** | **`67.6 s`** | **`1,177` (-51.5%)** |
+| `q38_rd_a5_mtp_off80_10` | RoboDojo `official80` `A5` + `bf16_mtp` | `2/10` | **`1/2` (`50.0%`)** | — | `784.4 s` | — | `657.1 s` | `8,534` |
+
+### 2.3 KML `5kpro` LIBERO-Pro2 (`liberopro2_smoke_16.json`, All 4 Suites)
+
+| Run | Mode / Profile | Completed | Overall SR | Paired `n=14` SR | Paired `n=14` Mean Wall | Speedup vs `A0_serial` | Succ Wall | Mean Action Tokens |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| `q38_5k_s16_a0s_bf16_16` | `A0_serial` + `bf16_plain` + `low+hist` | `14/16` | `1/14` (`7.1%`) | `1/14` (`7.1%`) | `621.7 s` | `1.00×` | `208.7 s` | `1,430` |
+| **`q38_5k_s16_a5_mtp_16`** | `A5` + **`bf16_mtp`** + `low+hist` | **`16/16`** | **`3/16` (`18.8%`)** | **`3/14` (`21.4%`)** | **`396.3 s`** | **`1.57×`** | `185.4 s` | `2,201` |
+| **`q38_5k_s16_raw_mtp_16`** | `A5` + **`bf16_mtp`** + `low+hist` + `--raw-flashcua-no-tools` | **`16/16`** | **`3/16` (`18.8%`)** | `2/14` (`14.3%`) | `415.7 s` | **`1.50×`** | **`158.0 s`** | **`831` (-62.2%)** |
+
+---
+
+## 3. Step 2 — Can `Qwen3.8-27B` Emit `«...»` via System Prompt Alone? (859-Turn Empirical Verdict)
+
+Aggregated across **39 episodes / 859 real simulation turns** (`5kpro` 16 eps / 303 turns + Yinhe H200 23 eps / 556 turns) with **zero training** (`tools=[]`, System Prompt only):
+
+- **`<state>...</state>` compliance**: **`855 / 859` (`99.53%`)**
+- **Complete `«...»` block compliance**: **`854 / 859` (`99.42%`)**
+- **DSL syntax / compile error rate**: **`18 / 859` (`2.10%`)**
+- **Raw Python tool-call leakage**: **`1 / 859` (`0.12%`)**
+- **`(no output)` turns**: **`0 / 859` (`0.00%`)**
+- **Action token reduction vs standard Python `tool_calls`**: **`-51.5%`** on H200 (`1,177` vs `2,426`), **`-62.2%`** on `5kpro` (`831` vs `2,201`).
+- **Verified Zero-Shot Success Example** (`q38_5k_s16_raw_mtp_16`, `libero_object_t1_BASE`, 6 turns, `134.0 s` vs `709.3 s` timeout on `A0_serial`):
+  ```text
+  Turn 4: <state>phase=locate; obj=cream_cheese@(0.646,-0.103,0.008); grip=open; ok=1</state>
+          «measure!"agentview",(412,291)»
+  Turn 5: <state>phase=grasp; obj=cream_cheese@(0.646,-0.103,0.008); grip=open; ok=1</state>
+          «goto!0.646,-0.103,0.10,pitch=90,yaw=0,grip=1 > goto!0.646,-0.103,0.012 > grip!0»
+  Turn 6: <state>phase=place; obj=cream_cheese; grip=closed; ok=1</state>
+          «goto!0.646,-0.103,0.15 > goto!0.574,0.279,0.15 > goto!0.574,0.279,0.05 > grip!1 > goto!0.574,0.279,0.15»
+  ```
+
+### Why Step 3 SFT Is Still Essential
+1. **Remaining latency bottleneck**: `<think>` still accounts for **`89% – 93%`** of all completion tokens (`~14.4k / 15.6k` on H200; `~9.9k / 10.7k` on `5kpro`).
+2. **Task-planning SR gap on hard stratified tasks**: On `liberopro2_official_96ep` (`n=23`), zero-shot `raw_mtp` dropped SR (`1/23 = 4.3%`) vs standard Python `a5_mtp` (`5/23 = 21.7%`) despite `99.6%` format compliance — proving that System-Prompt-only solves **format**, while lightweight SFT is needed to lock in **non-thinking System-1 accuracy**.
+
+---
+
+## 4. Step 3 — Verified FlashCUA-RUA SFT Dataset (`flashcua_sft_data_v1`)
+
+Built deterministically via `scripts/build_flashcua_sft_data.py` (AST decompiler + strictly causal tool-output coordinate resolution, `tools=[]`, zero `/dev/shm` writes).
+
+- **Primary Output (Yinhe)**: `/mnt/project/humanoid-vla/tcz/flashcua_sft_data_v1/` (sourced from `Fast-RUA-SFT-Action`, `33,932` train + `255` val)
+  - **`train.jsonl`**: **`13,556`** multi-turn records / **`70,116`** assistant turns
+    - Per benchmark: `LIBERO` `5,697` | `RoboDojo` `3,103` | `RoboCasa` `2,632` | `RoboTwin` `2,124`
+    - SHA-256: `6c46bc1bb1e7a58d599108a178c79d0ffb669316ad163742e492b6b97045c8c9`
+  - **`val.jsonl`**: **`142`** multi-turn records / **`1,159`** assistant turns (`LIBERO 39/39 = 100%`, `RoboCasa 62`, `RoboDojo 29`, `RoboTwin 12`)
+    - SHA-256: `1b7e1ac7bd7a03d6122d5bf3a879971d7edb895197bb51904dc19f6864d2f2dc`
+  - **Independent Full Verification**: **`71,275 / 71,275` (`100.00%`, `0` failures)** contain `<state>...</state>` and pass `compile_ril_or_python()` + `ast.parse()` across **`322,684`** verified primitives (`goto` 104,661, `look` 68,539, `measure` 62,385, `world` 42,848, `grip` 16,621, `state` 10,307, `find` 9,843, `drive` 3,757, `wait` 1,856, `home` 1,752, `arc` 115).
+  - **Compression**: Pure `«...»` vs Python **`1.45× – 1.50×`**; full `<state>+«...»` vs OpenAI `<tool_call>` JSON wire format **`1.40× – 1.42×`**.
+- **Supplemental Output (Yinhe)**: `/mnt/project/humanoid-vla/tcz/flashcua_sft_data_robodojo_v2/` (`80` train + `12` val, pure action compression **`1.61×`**).

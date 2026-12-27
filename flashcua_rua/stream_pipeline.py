@@ -165,6 +165,17 @@ def _parse_single_flashcua_perception(
     # Zero-arg `measure!` relies on stateful `last_find_by_scope` inside kernel; run via executor_fn.
     if canon_op == "measure" and not eval_args and not eval_kwargs:
         return False, None
+    # Normalize FlashCUA flattened camera+pixel coordinates to match HexaShell signatures:
+    #   robot.measure((cam, (u, v)))  (single 2-tuple target argument)
+    #   robot.to_world(cam, (u, v), **kw)
+    if canon_op == "measure" and not eval_kwargs:
+        if len(eval_args) == 3 and isinstance(eval_args[0], str):
+            eval_args = ((eval_args[0], (eval_args[1], eval_args[2])),)
+        elif len(eval_args) == 2 and isinstance(eval_args[0], str):
+            eval_args = ((eval_args[0], eval_args[1]),)
+    elif canon_op == "to_world":
+        if len(eval_args) == 3 and isinstance(eval_args[0], str):
+            eval_args = (eval_args[0], (eval_args[1], eval_args[2]))
     return True, (canon_op, None, eval_args, eval_kwargs)
 
 
@@ -1050,25 +1061,35 @@ def compile_cumulative_statement(
     cum_raw_stmts: list[str],
     *,
     dual_arm: bool = False,
+    auto_print_unbound: bool = False,
 ) -> str:
     """Compile the last statement in ``cum_raw_stmts`` via compiler-owned boundary tracking."""
     if not cum_raw_stmts:
         return ""
     latest = cum_raw_stmts[-1]
     if _compile_cumulative_statements is not None:
-        compiled_list = _compile_cumulative_statements(cum_raw_stmts, dual_arm=dual_arm)
+        compiled_list = _compile_cumulative_statements(
+            cum_raw_stmts, dual_arm=dual_arm, auto_print_unbound=auto_print_unbound
+        )
         return compiled_list[-1] if compiled_list else latest
     if _compile_ril_or_python is None:
         return latest
-    return _compile_ril_or_python(latest, dual_arm=dual_arm)
+    return _compile_ril_or_python(latest, dual_arm=dual_arm, auto_print_unbound=auto_print_unbound)
 
 
 class CumulativeRILCompiler:
     """Stateful per-turn cumulative FlashCUA compiler preserving cross-block guards."""
 
-    def __init__(self, *, dual_arm: bool = False, enable_ril_dsl: bool = True) -> None:
+    def __init__(
+        self,
+        *,
+        dual_arm: bool = False,
+        enable_ril_dsl: bool = True,
+        auto_print_unbound: bool = False,
+    ) -> None:
         self.dual_arm = bool(dual_arm)
         self.enable_ril_dsl = bool(enable_ril_dsl)
+        self.auto_print_unbound = bool(auto_print_unbound)
         self.history: list[str] = []
         self._tracked_vars: set[str] = set()
         self._seen_internal_idents: set[str] = set()
@@ -1119,14 +1140,22 @@ class CumulativeRILCompiler:
             return stmt
 
         candidate = self.history + [stmt]
-        compiled = compile_cumulative_statement(candidate, dual_arm=self.dual_arm)
+        compiled = compile_cumulative_statement(
+            candidate,
+            dual_arm=self.dual_arm,
+            auto_print_unbound=self.auto_print_unbound,
+        )
         self.history.append(stmt)
         for m in re.finditer(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*(?::[^=\n]+)?=(?!=)", stmt):
             self._tracked_vars.add(m.group(1))
         return compiled
 
     def clone(self) -> CumulativeRILCompiler:
-        c = CumulativeRILCompiler(dual_arm=self.dual_arm, enable_ril_dsl=self.enable_ril_dsl)
+        c = CumulativeRILCompiler(
+            dual_arm=self.dual_arm,
+            enable_ril_dsl=self.enable_ril_dsl,
+            auto_print_unbound=self.auto_print_unbound,
+        )
         c.history = list(self.history)
         c._tracked_vars = set(self._tracked_vars)
         c._seen_internal_idents = set(self._seen_internal_idents)
@@ -1282,8 +1311,22 @@ class StreamPipeline:
                     else dry_compiler.compile_next(stmt)  # type: ignore[union-attr]
                 )
                 comp_tree = ast.parse(compiled, mode="exec")
+                # Allow either single statement or `[var = call, print(var)]` from auto_print_unbound.
+                is_assign_plus_print = (
+                    len(comp_tree.body) == 2
+                    and isinstance(comp_tree.body[0], ast.Assign)
+                    and len(comp_tree.body[0].targets) == 1
+                    and isinstance(comp_tree.body[0].targets[0], ast.Name)
+                    and isinstance(comp_tree.body[1], ast.Expr)
+                    and isinstance(comp_tree.body[1].value, ast.Call)
+                    and isinstance(comp_tree.body[1].value.func, ast.Name)
+                    and comp_tree.body[1].value.func.id == "print"
+                    and len(comp_tree.body[1].value.args) == 1
+                    and isinstance(comp_tree.body[1].value.args[0], ast.Name)
+                    and comp_tree.body[1].value.args[0].id == comp_tree.body[0].targets[0].id
+                )
                 # If compilation produced multi-statement guard code, let executor_fn execute it safely.
-                if len(comp_tree.body) != 1:
+                if len(comp_tree.body) != 1 and not is_assign_plus_print:
                     return _dispatch_statement(stmt, call_idx)
                 eff_target_var = target_var
                 if (

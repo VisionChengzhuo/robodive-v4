@@ -41,6 +41,12 @@ _NGRAM_SPEC_BASE: Mapping[str, Any] = types.MappingProxyType(
         "prompt_lookup_max": 4,
     }
 )
+_MTP_SPEC_BASE: Mapping[str, Any] = types.MappingProxyType(
+    {
+        "method": "qwen3_5_mtp",
+        "num_speculative_tokens": 3,
+    }
+)
 FALLBACK_PROFILE_ORDER: tuple[str, ...] = (
     "fp8_kvfp8_ngram",
     "fp8_ngram",
@@ -70,16 +76,20 @@ def _make_profile_spec(
     quantization: str | None = None,
     kv_cache_dtype: str | None = None,
     speculative: bool = False,
+    speculative_config: Mapping[str, Any] | None = None,
     enforce_eager: bool = False,
 ) -> Mapping[str, Any]:
+    eff_spec = (
+        types.MappingProxyType(dict(speculative_config))
+        if speculative_config is not None
+        else (types.MappingProxyType(dict(_NGRAM_SPEC_BASE)) if speculative else None)
+    )
     return types.MappingProxyType(
         {
             "name": name,
             "quantization": quantization,
             "kv_cache_dtype": kv_cache_dtype,
-            "speculative_config": (
-                types.MappingProxyType(dict(_NGRAM_SPEC_BASE)) if speculative else None
-            ),
+            "speculative_config": eff_spec,
             **_PROFILE_COMMON,
             "enforce_eager": enforce_eager,
         }
@@ -89,6 +99,7 @@ def _make_profile_spec(
 EXTRA_SERVING_PROFILES: tuple[str, ...] = (
     "fp8_kvfp8_plain",
     "fp8_plain",
+    "bf16_mtp",
 )
 
 SERVING_PROFILE_REGISTRY: Mapping[str, Mapping[str, Any]] = types.MappingProxyType(
@@ -106,6 +117,7 @@ SERVING_PROFILE_REGISTRY: Mapping[str, Mapping[str, Any]] = types.MappingProxyTy
             "fp8_plain", quantization="fp8", speculative=False
         ),
         "bf16_ngram": _make_profile_spec("bf16_ngram", speculative=True),
+        "bf16_mtp": _make_profile_spec("bf16_mtp", speculative_config=_MTP_SPEC_BASE),
         "bf16_plain": _make_profile_spec("bf16_plain"),
         "bf16_eager": _make_profile_spec("bf16_eager", enforce_eager=True),
     }

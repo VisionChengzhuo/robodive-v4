@@ -1927,6 +1927,7 @@ class FlashCUAHexaShellAdapter:
                 CumulativeRILCompiler(
                     dual_arm=state.cfg.dual_arm,
                     enable_ril_dsl=state.cfg.enable_ril_dsl,
+                    auto_print_unbound=use_raw_no_tools,
                 )
                 if state.cfg.enable_ril_dsl
                 else None
@@ -2046,6 +2047,7 @@ class FlashCUAHexaShellAdapter:
                         state.nonstream_ril_compiler = CumulativeRILCompiler(
                             dual_arm=state.cfg.dual_arm,
                             enable_ril_dsl=True,
+                            auto_print_unbound=use_raw_no_tools,
                         )
                     if exec_rec["finished"] or ep.finish is not None:
                         halted_raw = True
@@ -2180,6 +2182,7 @@ class FlashCUAHexaShellAdapter:
                 CumulativeRILCompiler(
                     dual_arm=state.cfg.dual_arm,
                     enable_ril_dsl=state.cfg.enable_ril_dsl,
+                    auto_print_unbound=bool(getattr(state.cfg, "raw_flashcua_no_tools", False)),
                 )
                 if state.cfg.enable_ril_dsl
                 else None
@@ -2384,6 +2387,7 @@ class FlashCUAHexaShellAdapter:
                 state.turn_ril_compiler = CumulativeRILCompiler(
                     dual_arm=state.cfg.dual_arm,
                     enable_ril_dsl=True,
+                    auto_print_unbound=bool(getattr(state.cfg, "raw_flashcua_no_tools", False)),
                 )
             return {
                 "ok": exec_res["ok"],
