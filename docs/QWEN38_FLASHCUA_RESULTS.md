@@ -40,35 +40,36 @@ Unlike `SenseNova-RoboRSI-27B` (which lacked MTP weights), `Qwen3.8-27B` ships w
 | **KML `5kpro`** (`RTX PRO 5000 72GB`) | **`bf16_mtp`** (`k=3`) | 2 | **`76.2 tok/s`** | **`2.93 – 2.99`** | `79.6% / 74.6%` | **`1.87×`** (2-req agg) |
 | **KML `5kpro`** (RoboDojo) | **`bf16_mtp`** (`k=3`) | 1 | **`45.7 – 47.4 tok/s`** | **`3.27 – 3.73`** (up to `91.1%` draft acc) | `88.0% – 92.6%` | **`~2.7×`** (1-req) |
 
-### 2.2 Yinhe H200 LIBERO-Pro2 (`liberopro2_official_96ep_stratified[:24]`) & RoboDojo (`official80`)
+### 2.2 Yinhe H200 LIBERO-Pro2 (`liberopro2_official_96ep_stratified[:24]`, 100% Complete `n=24`) & RoboDojo (`official80`, 100% Complete `n=10`)
 
-| Run | Mode / Profile | Completed | Overall SR | Paired `n=8` SR | Paired `n=8` Mean Wall | Speedup vs `A0_serial` | Succ Wall | Mean Action Tokens |
-|---|---|---:|---:|---:|---:|---:|---:|---:|
-| `q38_lp2_a0s_bf16_24` | `A0_serial` + `bf16_plain` | `8/24` | `2/8` (`25.0%`) | `2/8` (`25.0%`) | `527.8 s` | `1.00×` | `131.8 s` | `2,213` |
-| **`q38_lp2_a5_mtp_low_24`** | `A5` + **`bf16_mtp`** + `low+hist` | **`24/24`** | **`5/24` (`20.8%`)** | **`2/8` (`25.0%`)** | **`154.3 s`** | **`3.42×`** | **`86.5 s`** | `2,422` |
-| `q38_lp2_raw_mtp_low_24` | `A5` + **`bf16_mtp`** + `low+hist` + `--raw-flashcua-no-tools` | `23/24` | `1/23` (`4.3%`) | `1/8` (`12.5%`) | **`145.2 s`** | **`3.64×`** | **`67.6 s`** | **`1,177` (-51.5%)** |
-| `q38_rd_a5_mtp_off80_10` | RoboDojo `official80` `A5` + `bf16_mtp` | `2/10` | **`1/2` (`50.0%`)** | — | `784.4 s` | — | `657.1 s` | `8,534` |
+| Run | Mode / Profile | Completed | Strict `n=24` SR | Strict `n=24` Mean Wall | Speedup vs `A0_serial` | Succ Wall | Mean Action Tokens |
+|---|---|---:|---:|---:|---:|---:|---:|
+| `q38_lp2_a0s_bf16_24` | `A0_serial` + `bf16_plain` | **`24/24`** | `4/24` (`16.7%`) | `475.8 s` | `1.00×` | `124.9 s` | `1,965` |
+| **`q38_lp2_a5_mtp_low_24`** | `A5` + **`bf16_mtp`** + `low+hist` | **`24/24`** | **`5/24` (`20.8%`)** | **`166.1 s`** | **`2.86×`** | **`86.5 s`** | `2,422` |
+| `q38_lp2_raw_mtp_low_24` | `A5` + **`bf16_mtp`** + `low+hist` + `--raw-flashcua-no-tools` | **`24/24`** | `1/24` (`4.2%`) | `170.1 s` | **`2.80×`** | **`67.6 s`** | **`1,194` (-50.7%)** |
+| `q38_rd_a5_mtp_off80_10` | RoboDojo `official80` `A5` + `bf16_mtp` | **`10/10`** | `1/10` (`10.0%`) | `478.5 s` | — | `657.1 s` | `8,180` |
 
-### 2.3 KML `5kpro` LIBERO-Pro2 (`liberopro2_smoke_16.json`, All 4 Suites)
+### 2.3 KML `5kpro` LIBERO-Pro2 (`liberopro2_smoke_16.json`, All 4 Suites, 100% Complete `n=16`)
 
-| Run | Mode / Profile | Completed | Overall SR | Paired `n=14` SR | Paired `n=14` Mean Wall | Speedup vs `A0_serial` | Succ Wall | Mean Action Tokens |
-|---|---|---:|---:|---:|---:|---:|---:|---:|
-| `q38_5k_s16_a0s_bf16_16` | `A0_serial` + `bf16_plain` + `low+hist` | `14/16` | `1/14` (`7.1%`) | `1/14` (`7.1%`) | `621.7 s` | `1.00×` | `208.7 s` | `1,430` |
-| **`q38_5k_s16_a5_mtp_16`** | `A5` + **`bf16_mtp`** + `low+hist` | **`16/16`** | **`3/16` (`18.8%`)** | **`3/14` (`21.4%`)** | **`396.3 s`** | **`1.57×`** | `185.4 s` | `2,201` |
-| **`q38_5k_s16_raw_mtp_16`** | `A5` + **`bf16_mtp`** + `low+hist` + `--raw-flashcua-no-tools` | **`16/16`** | **`3/16` (`18.8%`)** | `2/14` (`14.3%`) | `415.7 s` | **`1.50×`** | **`158.0 s`** | **`831` (-62.2%)** |
+| Run | Mode / Profile | Completed | Strict `n=16` SR | Strict `n=16` Mean Wall | Speedup vs `A0_serial` | Succ Wall | Mean Action Tokens |
+|---|---|---:|---:|---:|---:|---:|---:|
+| `q38_5k_s16_a0s_bf16_16` | `A0_serial` + `bf16_plain` + `low+hist` | **`16/16`** | `1/16` (`6.2%`) | `625.3 s` | `1.00×` | `208.7 s` | `1,470` |
+| **`q38_5k_s16_a5_mtp_16`** | `A5` + **`bf16_mtp`** + `low+hist` | **`16/16`** | **`3/16` (`18.8%`)** | **`409.1 s`** | **`1.53×`** | `185.4 s` | `2,201` |
+| **`q38_5k_s16_raw_mtp_16`** | `A5` + **`bf16_mtp`** + `low+hist` + `--raw-flashcua-no-tools` | **`16/16`** | **`3/16` (`18.8%`)** | `419.2 s` | **`1.49×`** | **`158.0 s`** | **`831` (-62.2%)** |
+| `q38_5k_rd_off80_mtp_10` | RoboDojo `A5` + `bf16_mtp` | `9/10` | `1/9` (`11.1%`) | `962.5 s` | — | `311.7 s` | `4,251` |
 
 ---
 
-## 3. Step 2 — Can `Qwen3.8-27B` Emit `«...»` via System Prompt Alone? (859-Turn Empirical Verdict)
+## 3. Step 2 — Can `Qwen3.8-27B` Emit `«...»` via System Prompt Alone? (889-Turn Empirical Verdict)
 
-Aggregated across **39 episodes / 859 real simulation turns** (`5kpro` 16 eps / 303 turns + Yinhe H200 23 eps / 556 turns) with **zero training** (`tools=[]`, System Prompt only):
+Aggregated across **40 completed episodes / 889 real simulation turns** (`5kpro` 16 eps / 303 turns + Yinhe H200 24 eps / 586 turns) with **zero training** (`tools=[]`, System Prompt only):
 
-- **`<state>...</state>` compliance**: **`855 / 859` (`99.53%`)**
-- **Complete `«...»` block compliance**: **`854 / 859` (`99.42%`)**
-- **DSL syntax / compile error rate**: **`18 / 859` (`2.10%`)**
-- **Raw Python tool-call leakage**: **`1 / 859` (`0.12%`)**
-- **`(no output)` turns**: **`0 / 859` (`0.00%`)**
-- **Action token reduction vs standard Python `tool_calls`**: **`-51.5%`** on H200 (`1,177` vs `2,426`), **`-62.2%`** on `5kpro` (`831` vs `2,201`).
+- **`<state>...</state>` compliance**: **`884 / 889` (`99.44%`)**
+- **Complete `«...»` block compliance**: **`883 / 889` (`99.33%`)**
+- **DSL syntax / compile error rate**: **`18 / 889` (`2.02%`)**
+- **Raw Python tool-call leakage**: **`2 / 889` (`0.22%`)**
+- **`(no output)` turns**: **`0 / 889` (`0.00%`)**
+- **Action token reduction vs standard Python `tool_calls`**: **`-50.7%`** on H200 (`1,194` vs `2,422`), **`-62.2%`** on `5kpro` (`831` vs `2,201`).
 - **Verified Zero-Shot Success Example** (`q38_5k_s16_raw_mtp_16`, `libero_object_t1_BASE`, 6 turns, `134.0 s` vs `709.3 s` timeout on `A0_serial`):
   ```text
   Turn 4: <state>phase=locate; obj=cream_cheese@(0.646,-0.103,0.008); grip=open; ok=1</state>
