@@ -1,0 +1,243 @@
+{
+  "label": "A5",
+  "run_dir": "/mnt/project/humanoid-vla/tcz/flashcua_runs/h200_q38_v3_full_rd_off80_34_duplex",
+  "episodes": 23,
+  "manifest_total": 34,
+  "coverage": 0.6764705882352942,
+  "missing_episodes": [
+    {
+      "task": "arrange_largest_number",
+      "seed": 0,
+      "layout": 0
+    },
+    {
+      "task": "classify_objects",
+      "seed": 0,
+      "layout": 0
+    },
+    {
+      "task": "fill_egg_holder",
+      "seed": 0,
+      "layout": 0
+    },
+    {
+      "task": "fill_pen_holder",
+      "seed": 0,
+      "layout": 0
+    },
+    {
+      "task": "imitate_sorting_sequence",
+      "seed": 0,
+      "layout": 0
+    },
+    {
+      "task": "insert_key",
+      "seed": 0,
+      "layout": 0
+    },
+    {
+      "task": "make_toast_random",
+      "seed": 0,
+      "layout": 0
+    },
+    {
+      "task": "play_stacking_toy",
+      "seed": 0,
+      "layout": 0
+    },
+    {
+      "task": "put_bottles_into_dustbin",
+      "seed": 0,
+      "layout": 0
+    },
+    {
+      "task": "sort_nesting_dolls_by_size_random",
+      "seed": 0,
+      "layout": 0
+    },
+    {
+      "task": "sweep_blocks_random",
+      "seed": 0,
+      "layout": 0
+    }
+  ],
+  "episode_keys": [
+    [
+      "build_tower",
+      0,
+      0,
+      "robodojo"
+    ],
+    [
+      "cover_blocks",
+      0,
+      0,
+      "robodojo"
+    ],
+    [
+      "deposit_coin",
+      0,
+      0,
+      "robodojo"
+    ],
+    [
+      "fasten_screws",
+      0,
+      0,
+      "robodojo"
+    ],
+    [
+      "fold_clothes_random",
+      0,
+      0,
+      "robodojo"
+    ],
+    [
+      "hang_mugs",
+      0,
+      0,
+      "robodojo"
+    ],
+    [
+      "insert_tubes",
+      0,
+      0,
+      "robodojo"
+    ],
+    [
+      "make_kong",
+      0,
+      0,
+      "robodojo"
+    ],
+    [
+      "match_and_pick_from_conveyor",
+      0,
+      0,
+      "robodojo"
+    ],
+    [
+      "organize_table",
+      0,
+      0,
+      "robodojo"
+    ],
+    [
+      "pack_objects_into_box",
+      0,
+      0,
+      "robodojo"
+    ],
+    [
+      "play_Xylophone",
+      0,
+      0,
+      "robodojo"
+    ],
+    [
+      "play_tic_tac_toe",
+      0,
+      0,
+      "robodojo"
+    ],
+    [
+      "plug_in_charger",
+      0,
+      0,
+      "robodojo"
+    ],
+    [
+      "pour_balls_into_vase",
+      0,
+      0,
+      "robodojo"
+    ],
+    [
+      "pour_liquid_into_cup_random",
+      0,
+      0,
+      "robodojo"
+    ],
+    [
+      "press_by_number",
+      0,
+      0,
+      "robodojo"
+    ],
+    [
+      "push_T",
+      0,
+      0,
+      "robodojo"
+    ],
+    [
+      "stack_blocks",
+      0,
+      0,
+      "robodojo"
+    ],
+    [
+      "stack_bowls_random",
+      0,
+      0,
+      "robodojo"
+    ],
+    [
+      "store_laptop_and_headphones",
+      0,
+      0,
+      "robodojo"
+    ],
+    [
+      "swap_T",
+      0,
+      0,
+      "robodojo"
+    ],
+    [
+      "swap_blocks",
+      0,
+      0,
+      "robodojo"
+    ]
+  ],
+  "success_count": 1,
+  "success_rate": 0.043478260869565216,
+  "mean_wall_s": 191.30434782608697,
+  "median_wall_s": 181.2,
+  "succ_wall_s": 60.2,
+  "mean_turns": 34.95652173913044,
+  "total_turns": 804,
+  "mean_prompt_tokens": 801563.0869565217,
+  "mean_completion_tokens": 4143.652173913043,
+  "total_tokens": 18531255,
+  "total_cached_tokens": 0,
+  "mean_prefix_cache_hit_rate": 0.0,
+  "mean_ttft_s": 0.3637880345720826,
+  "ttft_measured_episodes": 23,
+  "mean_sim_dispatch_s": 121.07776086956522,
+  "mean_sam3_s": 7.799986956521741,
+  "mean_attach_encode_s": 1.0611260869565218,
+  "mean_llm_decode_s": 175.16688260869566,
+  "telemetry_episodes": 23,
+  "telemetry_coverage_frac": 1.0,
+  "jpeg_payload_episodes": 23,
+  "jpeg_payload_coverage_frac": 1.0,
+  "mean_wire_bytes": 3467334.8695652173,
+  "mean_jpeg_payload_bytes": 2599880.565217391,
+  "mean_visual_tokens_est": 12670.739130434782,
+  "r2_mode": "full",
+  "mean_static_wire_bytes": 3467334.8695652173,
+  "mean_moving_wire_bytes": 0.0,
+  "mean_static_jpeg_payload_bytes": 2599880.565217391,
+  "mean_moving_jpeg_payload_bytes": 0.0,
+  "mean_static_visual_tokens_est": 12670.739130434782,
+  "mean_moving_visual_tokens_est": 0.0,
+  "stream_aborted_early_count": 152,
+  "dsl_expanded_count": 3715,
+  "adaptive_escalations_count": 170,
+  "excluded_corrupt_count": 0,
+  "excluded_corrupt_files": [],
+  "speedup_vs_baseline": null,
+  "sr_delta_pp": null
+}

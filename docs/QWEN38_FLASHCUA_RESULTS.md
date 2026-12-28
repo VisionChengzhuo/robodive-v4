@@ -175,8 +175,13 @@ Preserves Qwen's existing text vocabulary (`«...»`, `!`, `>`, `|`, zero tokeni
 | **Sim + SAM3 (s/ep)** | — | — | — | `12.94 s + 4.41 s` | `12.40 s + 6.12 s` (`37.4%` of total wall) |
 | **Tail Prefills (`E4`)** | — | — | — | `0 / 0` | **`173 / 173` (`100%`)**, `exec_wall_s = 244.25 s` |
 
-Machine-verified summaries: [`results/v4/h200_v3_full_lp2_24_e3_noduplex_summary.json`](../results/v4/h200_v3_full_lp2_24_e3_noduplex_summary.json), [`results/v4/h200_v3_full_lp2_24_e4_duplex_summary.json`](../results/v4/h200_v3_full_lp2_24_e4_duplex_summary.json).  
-Active follow-up job: `dlc1juip6zdfmv1v` (`4×H200`, `v3` Full-Param + MTP + `--duplex-tail-prefill` on `RoboDojo official80-34`).
+Machine-verified summaries: [`results/v4/h200_v3_full_lp2_24_e3_noduplex_summary.json`](../results/v4/h200_v3_full_lp2_24_e3_noduplex_summary.json), [`results/v4/h200_v3_full_lp2_24_e4_duplex_summary.json`](../results/v4/h200_v3_full_lp2_24_e4_duplex_summary.json).
+
+#### Yinhe `4×H200` Full-Param `v3` `RoboDojo official80-34` (`dlc1juip6zdfmv1v`, `--duplex-tail-prefill`, `thinking=off`)
+- **Completed**: `23 / 34` episodes (`1` success `ep_stack_blocks_s0_l0` = `4.3%` SR; `0` dual-arm `measure!` camera errors).
+- **Speed & Telemetry**: **`mean_wall_s = 191.3 s`** (vs `478.5 s` pre-SFT `A5+MTP` = **`2.50×`**), **`succ_wall_s = 60.2 s`** (`15` turns, `1,085` tokens = `72.3 tok/turn`, vs `657.1 s` pre-SFT = **`10.9×`**), **`mean_ttft_s = 0.364 s`**, **`947 / 947` (`100%`)** Stage-1 tail prefills completed, **`mean_sim_dispatch_s = 121.1 s`** (`63.3%` of wall time is Isaac Sim physics).
+- **Key Takeaway**: Confirms speed target is solved while RoboDojo SR (`4.3%` from `524` HexaShell RoboDojo training episodes + `thinking=off`) requires scaling RoboDojo SFT data (Yinhe-only `6,238` trajectories) + high-level primitives + dynamic thinking (`BrainRouter`).
+- Machine-verified summary: [`results/v4/h200_v3_full_rd_off80_34_duplex_summary.json`](../results/v4/h200_v3_full_rd_off80_34_duplex_summary.json).
 
 #### Live Paired Stage-1 Duplex Ablation on KML `5kpro` (`v3 LoRA16+MTP`, `LIBERO-Pro2 n=24`, 6×TP1 `bf16_mtp`, `workers=6`, `24/24` Complete)
 
