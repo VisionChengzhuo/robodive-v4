@@ -1,0 +1,193 @@
+{
+  "label": "A5",
+  "run_dir": "/mnt/project/humanoid-vla/tcz/flashcua_runs/h200_q38_v3_full_lp2_s24_e3_noduplex",
+  "episodes": 24,
+  "manifest_total": 24,
+  "coverage": 1.0,
+  "missing_episodes": [],
+  "episode_keys": [
+    [
+      "libero_10_t5_BASE",
+      152,
+      null,
+      "liberopro2"
+    ],
+    [
+      "libero_10_t5_S01",
+      152,
+      null,
+      "liberopro2"
+    ],
+    [
+      "libero_10_t5_S04",
+      152,
+      null,
+      "liberopro2"
+    ],
+    [
+      "libero_10_t5_S08",
+      152,
+      null,
+      "liberopro2"
+    ],
+    [
+      "libero_10_t5_S11",
+      152,
+      null,
+      "liberopro2"
+    ],
+    [
+      "libero_10_t5_S15",
+      152,
+      null,
+      "liberopro2"
+    ],
+    [
+      "libero_goal_t3_BASE",
+      152,
+      null,
+      "liberopro2"
+    ],
+    [
+      "libero_goal_t3_S01",
+      152,
+      null,
+      "liberopro2"
+    ],
+    [
+      "libero_goal_t3_S04",
+      152,
+      null,
+      "liberopro2"
+    ],
+    [
+      "libero_goal_t3_S09",
+      152,
+      null,
+      "liberopro2"
+    ],
+    [
+      "libero_goal_t3_S13",
+      152,
+      null,
+      "liberopro2"
+    ],
+    [
+      "libero_goal_t3_S16",
+      152,
+      null,
+      "liberopro2"
+    ],
+    [
+      "libero_object_t1_BASE",
+      152,
+      null,
+      "liberopro2"
+    ],
+    [
+      "libero_object_t1_S01",
+      152,
+      null,
+      "liberopro2"
+    ],
+    [
+      "libero_object_t1_S04",
+      152,
+      null,
+      "liberopro2"
+    ],
+    [
+      "libero_object_t1_S08",
+      152,
+      null,
+      "liberopro2"
+    ],
+    [
+      "libero_object_t1_S12",
+      152,
+      null,
+      "liberopro2"
+    ],
+    [
+      "libero_object_t1_S15",
+      152,
+      null,
+      "liberopro2"
+    ],
+    [
+      "libero_spatial_t0_BASE",
+      152,
+      null,
+      "liberopro2"
+    ],
+    [
+      "libero_spatial_t0_S01",
+      152,
+      null,
+      "liberopro2"
+    ],
+    [
+      "libero_spatial_t0_S05",
+      152,
+      null,
+      "liberopro2"
+    ],
+    [
+      "libero_spatial_t0_S09",
+      152,
+      null,
+      "liberopro2"
+    ],
+    [
+      "libero_spatial_t0_S12",
+      152,
+      null,
+      "liberopro2"
+    ],
+    [
+      "libero_spatial_t0_S16",
+      152,
+      null,
+      "liberopro2"
+    ]
+  ],
+  "success_count": 5,
+  "success_rate": 0.20833333333333334,
+  "mean_wall_s": 47.24166666666667,
+  "median_wall_s": 44.45,
+  "succ_wall_s": 35.4,
+  "mean_turns": 12.833333333333334,
+  "total_turns": 308,
+  "mean_prompt_tokens": 159096.83333333334,
+  "mean_completion_tokens": 1047.3333333333333,
+  "total_tokens": 3843460,
+  "total_cached_tokens": 0,
+  "mean_prefix_cache_hit_rate": 0.0,
+  "mean_ttft_s": 0.32181162938158864,
+  "ttft_measured_episodes": 24,
+  "mean_sim_dispatch_s": 12.9425375,
+  "mean_sam3_s": 4.405187500000001,
+  "mean_attach_encode_s": 0.4761166666666667,
+  "mean_llm_decode_s": 25.241545833333333,
+  "telemetry_episodes": 24,
+  "telemetry_coverage_frac": 1.0,
+  "jpeg_payload_episodes": 24,
+  "jpeg_payload_coverage_frac": 1.0,
+  "mean_wire_bytes": 865035.75,
+  "mean_jpeg_payload_bytes": 648564.4583333334,
+  "mean_visual_tokens_est": 4561.416666666667,
+  "r2_mode": "full",
+  "mean_static_wire_bytes": 865035.75,
+  "mean_moving_wire_bytes": 0.0,
+  "mean_static_jpeg_payload_bytes": 648564.4583333334,
+  "mean_moving_jpeg_payload_bytes": 0.0,
+  "mean_static_visual_tokens_est": 4561.416666666667,
+  "mean_moving_visual_tokens_est": 0.0,
+  "stream_aborted_early_count": 46,
+  "dsl_expanded_count": 1152,
+  "adaptive_escalations_count": 48,
+  "excluded_corrupt_count": 0,
+  "excluded_corrupt_files": [],
+  "speedup_vs_baseline": null,
+  "sr_delta_pp": null
+}

@@ -156,8 +156,27 @@ Preserves Qwen's existing text vocabulary (`«...»`, `!`, `>`, `|`, zero tokeni
 - **KML `5kpro` 8× RTX PRO 5000 72GB BF16 LoRA+MTP SFT (`fc_sft_v3_lora16_ep1`, COMPLETED `160/160`, `1.0 ep`, 4h28m)**:
   - Held-out `val.jsonl` (`8,293` tokens): **`eval_loss = 0.5448 -> 0.2720 (0.5 ep) -> 0.2586 (1.0 ep)` (`-52.5%`)**, **`eval_token_acc = 84.16% -> 90.23% -> 90.63%` (`+6.47 pp`)**.
   - Merged via `scripts/merge_flashcua_lora_mtp.py` preserving all `15` base `mtp.*` tensors (`811 MB` grafted shard).
-- **Yinhe `2×4` H200 Full-Param SFT + 25% VQA Co-train (`dlcnu14wb633xnvm`, `step 288/296`, `97.6%`)**:
-  - `0.5 ep` **`checkpoint-148`**: **`eval_loss = 0.2313`** (lower than `v2`'s `0.2368` despite 24% causal `hold=1` supervision); `15` base `mtp.*` tensors grafted to `checkpoint-148-mtp`. Finishing `1.0 ep` (`checkpoint-296`) ~22:07 CST.
+- **Yinhe `2×4` H200 Full-Param SFT + 25% VQA Co-train (`dlcnu14wb633xnvm`, COMPLETED `296/296`, `1.0 ep`, 6h27m)**:
+  - Held-out `val.jsonl` (`13,738` supervised tokens): **`eval_loss = 0.2313 (0.5 ep) -> 0.2082 (1.0 ep)`** (beats `v2` Full-Param `0.2111` and `5kpro` LoRA `0.2586` despite 24.25% real causal `hold=1` supervision).
+  - `15` base `mtp.*` tensors (`811 MB`) zero-copy grafted via `scripts/graft_mtp_to_full_ckpt.py` -> `checkpoint-296-mtp`.
+
+#### Flagship Yinhe `4×H200` Full-Param `v3` Paired Stage-1 Duplex Eval (`LIBERO-Pro2 n=24`, `bf16_mtp`, `workers=8`, `24/24` Complete)
+
+| Metric (`liberopro2_official_96ep_stratified[:24]`, `thinking=off`, `soft_guards=True`) | Pre-SFT `A0_serial` | Pre-SFT `A5 + MTP` | `v2` Full-Param (`12w`) | **`v3` Full-Param `E3` (`no_duplex`, `8w`)** | **`v3` Full-Param `E4` (`--duplex-tail-prefill`, `8w`)** |
+|---|---:|---:|---:|---:|---:|
+| Coverage | `24/24` | `24/24` | `24/24` | **`24/24`** | **`24/24`** |
+| **SR** | `16.7% (4/24)` | `20.8% (5/24)` | `29.2% (7/24)` | `20.8% (5/24)` | **`25.0% (6/24)` (`+8.3 pp` vs A0, `+4.2 pp` vs E3)** |
+| **Mean Wall (s)** | `475.8 s` | `166.1 s` | `63.1 s` | **`47.24 s` (`10.07×`)** | **`49.45 s` (`9.62×`)** |
+| **Median Wall (s)** | — | — | `58.6 s` | **`44.45 s`** | **`48.55 s`** |
+| **Success Wall (s)** | `124.9 s` (`239.5 s` ref) | `86.5 s` | `45.3 s` (min `34.4 s`) | **`35.40 s`** | **`32.22 s` (min `23.5 s`, `7.43×` vs `239.5 s`)** |
+| **Mean TTFT (s)** | — | `0.18 s` | `0.36 s` | `0.322 s` | **`0.312 s`** |
+| **LLM Decode / Turn** | — | — | `2.20 s` | **`1.97 s`** (`25.24 s/ep`) | **`2.09 s`** (`26.90 s/ep`) |
+| **Output Tok / Turn** | — | `743` | `85.7` | **`81.6`** (`-89.0%`) | **`88.7`** (`-88.1%`) |
+| **Sim + SAM3 (s/ep)** | — | — | — | `12.94 s + 4.41 s` | `12.40 s + 6.12 s` (`37.4%` of total wall) |
+| **Tail Prefills (`E4`)** | — | — | — | `0 / 0` | **`173 / 173` (`100%`)**, `exec_wall_s = 244.25 s` |
+
+Machine-verified summaries: [`results/v4/h200_v3_full_lp2_24_e3_noduplex_summary.json`](../results/v4/h200_v3_full_lp2_24_e3_noduplex_summary.json), [`results/v4/h200_v3_full_lp2_24_e4_duplex_summary.json`](../results/v4/h200_v3_full_lp2_24_e4_duplex_summary.json).  
+Active follow-up job: `dlc1juip6zdfmv1v` (`4×H200`, `v3` Full-Param + MTP + `--duplex-tail-prefill` on `RoboDojo official80-34`).
 
 #### Live Paired Stage-1 Duplex Ablation on KML `5kpro` (`v3 LoRA16+MTP`, `LIBERO-Pro2 n=24`, 6×TP1 `bf16_mtp`, `workers=6`, `24/24` Complete)
 
