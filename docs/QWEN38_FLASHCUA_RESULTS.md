@@ -151,6 +151,28 @@ Preserves Qwen's existing text vocabulary (`«...»`, `!`, `>`, `|`, zero tokeni
 2. **FastVLA Macro-Chunk Async Ring Queue (`DuplexChunkExecutor` in `flashcua_rua/duplex_runtime.py`)**: Decouples S2 generation from S1 execution over `«a1 > a2 > a3»` chunks for zero inter-chunk bubble.
 3. **Ora-Omni Mid-Motion Observation Ticks & Preemption (`cont!` / `abort! > ...` / `sync!` in `action_dsl.py` & `duplex_runtime.py`)**: Zero-vocab-expansion text primitives supporting uninterrupted continuation, immediate queue flush & replanning, and precision settle barriers.
 
-### 4. Active Clean `v3` SFT Runs (Launched 2026-12-28 15:35 CST)
-- **Yinhe `2x4` H200 Full-Param SFT + 25% VQA Co-train (`dlcnu14wb633xnvm`)**: `q38-flashcua-v3-sft-2x4-ep1`, `DATA_DIR=/mnt/project/humanoid-vla/tcz/flashcua_sft_data_v3`, `296` steps (`1.0 ep`), scheduled on `8xH200`.
-- **KML `5kpro` 8x RTX PRO 5000 72GB BF16 LoRA+MTP SFT (`fc_sft_v3_lora16_ep1`)**: `DATA=/ytech_m2v8_hdd/tcz/flashcua_sft_data_v3`, `OUT=/ytech_m2v8_hdd/tcz/flashcua_sft_runs/q38_flashcua_v3_lora16_ep1`, `LORA_R=16, LORA_ALPHA=32, MAX_LENGTH=14336, ATTN_IMPL=sdpa`, `160` steps (`1.0 ep`).
+### 4. Clean `v3` SFT Convergence & Live Stage-1 Duplex Paired Evaluation (2026-12-28 21:55 CST)
+
+- **KML `5kpro` 8× RTX PRO 5000 72GB BF16 LoRA+MTP SFT (`fc_sft_v3_lora16_ep1`, COMPLETED `160/160`, `1.0 ep`, 4h28m)**:
+  - Held-out `val.jsonl` (`8,293` tokens): **`eval_loss = 0.5448 -> 0.2720 (0.5 ep) -> 0.2586 (1.0 ep)` (`-52.5%`)**, **`eval_token_acc = 84.16% -> 90.23% -> 90.63%` (`+6.47 pp`)**.
+  - Merged via `scripts/merge_flashcua_lora_mtp.py` preserving all `15` base `mtp.*` tensors (`811 MB` grafted shard).
+- **Yinhe `2×4` H200 Full-Param SFT + 25% VQA Co-train (`dlcnu14wb633xnvm`, `step 288/296`, `97.6%`)**:
+  - `0.5 ep` **`checkpoint-148`**: **`eval_loss = 0.2313`** (lower than `v2`'s `0.2368` despite 24% causal `hold=1` supervision); `15` base `mtp.*` tensors grafted to `checkpoint-148-mtp`. Finishing `1.0 ep` (`checkpoint-296`) ~22:07 CST.
+
+#### Live Paired Stage-1 Duplex Ablation on KML `5kpro` (`v3 LoRA16+MTP`, `LIBERO-Pro2 n=24`, 6×TP1 `bf16_mtp`, `workers=6`, `24/24` Complete)
+
+| Metric (`liberopro2_official_96ep_stratified[:24]`, `thinking=off`, `soft_guards=True`) | **E2a (`no_duplex`)** | **E2b (`--duplex-tail-prefill`)** | **Stage-1 Duplex Delta** |
+|---|---:|---:|---:|
+| Coverage (`episodes / manifest`) | `24 / 24` (`100%`) | `24 / 24` (`100%`) | `0` infra errors |
+| **Mean TTFT (s)** | `1.808 s` | **`0.913 s`** | **`-49.5%` (2.0× faster TTFT)** |
+| **Mean Wall (s)** | `76.02 s` | **`65.77 s`** | **`-13.5%` (`-10.25 s/ep`)** |
+| **Median Wall (s)** | `66.20 s` | **`56.35 s`** | **`-14.9%`** |
+| **Success Wall (s)** | `42.75 s` | **`30.90 s`** | **`-27.7%` (`7.75×` vs `239.5 s` pre-SFT)** |
+| **Success Rate** | `16.7% (4/24)` | `12.5% (3/24)` | `-1` ep (LoRA r=16 + `thinking=off` step-budget limit) |
+| **`mean_sim_dispatch_s`** | `9.07 s` | `10.09 s` | Pre-setup `_hook_session` 100% live |
+| **Tail Prefills (`launched / completed`)** | `0 / 0` | **`160 / 160` (`100%`)** | `exec_wall_s = 203.3 s` |
+| **Live `hold=1` Emission Verified** | Verified | Verified (`ep_libero_object_t1_S04` Turn 4, `23.7 s` total / `5` turns / `363` tok) | Fixes `v2` `hold=0` bug |
+
+Machine-verified summaries: [`results/v4/5kpro_v3_lora16_lp2_24_noduplex_summary.json`](../results/v4/5kpro_v3_lora16_lp2_24_noduplex_summary.json), [`results/v4/5kpro_v3_lora16_lp2_24_duplex_summary.json`](../results/v4/5kpro_v3_lora16_lp2_24_duplex_summary.json).  
+Example trajectories: [`examples/trajectories/qwen38_v3_duplex/README.md`](../examples/trajectories/qwen38_v3_duplex/README.md).  
+Full architecture & absorbed methods (FlashCUA / Ora-Omni / FastVLA / Yinhe `Galbot-RUA` harness concepts): [`docs/ARCHITECTURE_AND_ABSORBED_METHODS.md`](ARCHITECTURE_AND_ABSORBED_METHODS.md).

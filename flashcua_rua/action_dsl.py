@@ -1644,6 +1644,22 @@ def _analyze_inline_flashcua_contexts(
     return contexts
 
 
+def _normalize_world_pair_expr(expr: str) -> str:
+    """Normalize flat 3-tuple pair=('cam', u, v) -> ('cam', (u, v)) for robot.to_world."""
+    s = expr.strip()
+    try:
+        tree = ast.parse(s, mode="eval")
+        node = tree.body
+        if isinstance(node, (ast.Tuple, ast.List)) and len(node.elts) == 3:
+            c_src = ast.unparse(node.elts[0])
+            u_src = ast.unparse(node.elts[1])
+            v_src = ast.unparse(node.elts[2])
+            return f"({_normalize_cam_token(c_src)}, ({u_src}, {v_src}))"
+    except Exception:
+        pass
+    return expr
+
+
 def _inline_action_expr(
     act: _ParsedAction,
     *,
@@ -1693,11 +1709,15 @@ def _inline_action_expr(
         return f"(lambda _fc_v: _fc_v if ({cond}) else (_ for _ in ()).throw(RuntimeError({msg})))({call})"
 
     if act.name == "world":
+        norm_kws = [
+            (k, _normalize_world_pair_expr(v) if k == "pair" else v)
+            for k, v in act.kw_pairs
+        ]
         if len(act.pos_args) == 3:
-            extra_kw = [f"{k}={v}" for k, v in act.kw_pairs]
+            extra_kw = [f"{k}={v}" for k, v in norm_kws]
             call = f"robot.to_world({', '.join([act.pos_args[0], f'({act.pos_args[1]}, {act.pos_args[2]})', *extra_kw])})"
         else:
-            formatted = [*act.pos_args, *(f"{k}={v}" for k, v in act.kw_pairs)]
+            formatted = [*act.pos_args, *(f"{k}={v}" for k, v in norm_kws)]
             call = f"robot.to_world({', '.join(formatted)})"
         if allow_ok_short_circuit:
             return call
@@ -2434,13 +2454,21 @@ def _compile_statement_chunks(
 
         if act.name == "world":
             assert t_var is not None
+            kw_norm = [
+                (
+                    k,
+                    _normalize_cam_token(v)
+                    if k in ("cam", "camera")
+                    else (_normalize_world_pair_expr(v) if k == "pair" else v),
+                )
+                for k, v in act.kw_pairs
+            ]
             if len(act.pos_args) == 3:
                 cam_tok = _normalize_cam_token(act.pos_args[0])
-                extra_kw = [f"{k}={v}" for k, v in act.kw_pairs]
+                extra_kw = [f"{k}={v}" for k, v in kw_norm]
                 call_expr = f"robot.to_world({', '.join([cam_tok, f'({act.pos_args[1]}, {act.pos_args[2]})', *extra_kw])})"
             else:
                 pos_norm = [_normalize_cam_token(act.pos_args[0]), *act.pos_args[1:]] if act.pos_args else []
-                kw_norm = [(k, _normalize_cam_token(v) if k in ("cam", "camera") else v) for k, v in act.kw_pairs]
                 formatted = [*pos_norm, *(f"{k}={v}" for k, v in kw_norm)]
                 call_expr = f"robot.to_world({', '.join(formatted)})"
             if dest_lines is None and assign_target is not None:

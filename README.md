@@ -34,6 +34,15 @@ Pure-harness FlashCUA-style acceleration prototype for Robot-Use Agents (**RUAs*
 - **Compute policy**: Evaluated strictly on **RTX 5000 Pro** (`5kpro`) and **Yinhe DLC H200** (no A800 GPUs).
 - **KV-prefix stability**: `preserve_thinking=True` is kept enabled when `history_reasoning=False` so prior-turn `<think>\n\n</think>\n\n` prefixes remain byte-identical across turns.
 
+## Latest Qwen3.8-27B FlashCUA-RUA (`v3` SFT + Native `bf16_mtp` + True-Duplex)
+
+For the latest **Qwen3.8-27B** compact frozen-vocab `«...»` protocol, simulation-verified `v3` SFT dataset, lossless `bf16_mtp` serving, **live Stage-1 `--duplex-tail-prefill` (`-49.5%` TTFT, `30.9s` success wall = `7.75×`)**, and architectural synthesis of FlashCUA / Ora-Omni / FastVLA / Yinhe `Galbot-RUA` harness concepts:
+
+- **Architecture, Absorbed Papers & Yinhe Harness Takeaways**: [`docs/ARCHITECTURE_AND_ABSORBED_METHODS.md`](docs/ARCHITECTURE_AND_ABSORBED_METHODS.md)
+- **Qwen3.8-27B Bringup, `v2`/`v3` SFT & Duplex Benchmark Results**: [`docs/QWEN38_FLASHCUA_RESULTS.md`](docs/QWEN38_FLASHCUA_RESULTS.md)
+- **Full Experiment Plan (M0–M5)**: [`docs/FLASHCUA_RUA_EXPERIMENT_PLAN.md`](docs/FLASHCUA_RUA_EXPERIMENT_PLAN.md)
+- **Latest `v3` Duplex & `v2` Full-Param Success Trajectories**: [`examples/trajectories/qwen38_v3_duplex/README.md`](examples/trajectories/qwen38_v3_duplex/README.md)
+
 ## Verified Results, Timeline & Example Trajectories (`v4`)
 
 - **Final Ablation & Speedup Report**: [`docs/ablation_report.md`](docs/ablation_report.md)

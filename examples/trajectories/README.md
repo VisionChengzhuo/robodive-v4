@@ -24,5 +24,6 @@ All JSON files preserve full `result.json`, `flashcua_telemetry.json`, `events.j
 - `05_diagnostic_ngram_corruption_vs_plain.md` (`3,288 bytes`)
 - `05_ngram_corrupt.json` (`94,766 bytes`)
 
-## Qwen3.8-27B Verified Success Trajectories (`qwen38_success/`)
-See [`qwen38_success/README.md`](qwen38_success/README.md) for all **19 verified real `Qwen3.8-27B` success trajectories** (11 Yinhe H200 + 8 KML `5kpro`, including 4 zero-shot compact-protocol `<state>` + `«...»` successes and 2 RoboDojo `official80` successes) plus 4 multi-task `flashcua_sft_data_v2` compact-protocol reference samples.
+## Qwen3.8-27B Verified Success Trajectories (`qwen38_success/` & `qwen38_v3_duplex/`)
+- [`qwen38_v3_duplex/README.md`](qwen38_v3_duplex/README.md): **Latest `v3` LoRA16+MTP `--duplex-tail-prefill` (`23.7 s` / 5 turns / live `hold=1` / `3/3` tail prefills) & `v2` Full-Param H200 (`15.5 s` active / `57.8 tok/turn`)** real LIBERO-Pro2 success trajectories.
+- [`qwen38_success/README.md`](qwen38_success/README.md): **19 verified real `Qwen3.8-27B` success trajectories** (11 Yinhe H200 + 8 KML `5kpro`, including 4 zero-shot compact-protocol `<state>` + `«...»` successes and 2 RoboDojo `official80` successes) plus 4 multi-task `flashcua_sft_data_v2` compact-protocol reference samples.
