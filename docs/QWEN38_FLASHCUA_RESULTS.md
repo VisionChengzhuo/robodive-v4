@@ -99,3 +99,26 @@ Built deterministically via `scripts/build_flashcua_sft_data.py` (AST decompiler
   - **Independent Full Verification**: **`71,275 / 71,275` (`100.00%`, `0` failures)** contain `<state>...</state>` and pass `compile_ril_or_python()` + `ast.parse()` across **`322,684`** verified primitives (`goto` 104,661, `look` 68,539, `measure` 62,385, `world` 42,848, `grip` 16,621, `state` 10,307, `find` 9,843, `drive` 3,757, `wait` 1,856, `home` 1,752, `arc` 115).
   - **Compression**: Pure `«...»` vs Python **`1.45× – 1.50×`**; full `<state>+«...»` vs OpenAI `<tool_call>` JSON wire format **`1.40× – 1.42×`**.
 - **Supplemental Output (Yinhe)**: `/mnt/project/humanoid-vla/tcz/flashcua_sft_data_robodojo_v2/` (`80` train + `12` val, pure action compression **`1.61×`**).
+
+## S2 Per-Turn Inference Latency Breakdown (Verified Telemetry)
+
+| Hardware & Model | Config | Bench | S2 Latency / Turn (All) | S2 Latency / Turn (Success) | TTFT / Turn | Comp Tok / Turn | Decode tok/s |
+|---|---|---|---:|---:|---:|---:|---:|
+| Yinhe H200 `Qwen3.8-27B` (pre-SFT) | `A5 + bf16_mtp + low` | LIBERO-Pro2 (`n=24`) | `7.38 s` | **`5.27 s`** (min `3.53 s`) | `0.18 s` | `743` | `111.6` (peak `164.9`) |
+| Yinhe H200 `Qwen3.8-27B` (pre-SFT) | `Raw FlashCUA + bf16_mtp + low` | LIBERO-Pro2 (`n=24`) | `7.21 s` | **`3.03 s`** | `0.18 s` | `770` (succ `321`) | `112.6` |
+| Yinhe H200 `Qwen3.8-27B` (pre-SFT) | `A5 + bf16_mtp` | RoboDojo `official80` (`n=10`) | `6.48 s` | `8.94 s` | `0.27 s` | `595` | `99.3` |
+| KML `5kpro` `Qwen3.8-27B` (pre-SFT, 4w) | `A5 + bf16_mtp` | LIBERO-Pro2 `smoke_16` | `23.77 s` | `13.73 s` (min `6.02 s`) | `0.95 s` | `681` | `30.9` |
+| KML `5kpro` `Qwen3.8-27B` (pre-SFT, 4w) | `Raw FlashCUA + bf16_mtp` | LIBERO-Pro2 `smoke_16` | `22.79 s` | `16.48 s` (min `9.11 s`) | `1.65 s` | `593` | `28.3` |
+| Yinhe H200 `Fast-RUA-27B-SFT` (post-SFT ref) | `A6 + adaptive_turn1` (no MTP) | LIBERO-Pro2 | — | **`2.26–2.61 s`** | `0.24–0.26 s` | `75–82` | `34.5–37.4` |
+
+## SFT v2 & Live Training Status (2026-12-28 13:25 CST)
+
+- **Dataset (`flashcua_sft_data_v2`)**: `14,161` train turns (`2,594` unique episodes: LIBERO `5,698`, RoboCasa `3,236`, RoboDojo `3,103`, RoboTwin 2.0 `2,124`) + `142` held-out val turns (`19` episodes). Independently verified **100.00%** (`78,572 / 78,572` turns) `<state>` + `compile_ril_or_python()` + `ast.parse()` pass with `0` failures (`train.jsonl` SHA-256 `3c7d54cb...`, `val.jsonl` SHA-256 `1b7e1ac7...`).
+- **Run 1 — Yinhe `2x4` H200 Full-Param SFT + 25% VQA Co-train (`dlclruvbftx1a8zi`, `scripts/dlc_sft_flashcua_qwen27b.sh`)**:
+  - Inherits `Fast-RUA/sft` DeepSpeed ZeRO-2 (`75%` FlashCUA-RUA compact action + `25%` `track_c_vqa_cotrain`, `MAX_LENGTH=65536`, `gbs=64`, `LR=1e-5`, `296` steps).
+  - **`0.5 ep` (`checkpoint-148`) saved**: held-out `val.jsonl` (`13,702` supervised tokens) **`eval_loss = 0.2368`**.
+  - Live at `13:25 CST`: **`epoch 0.668` (~step 197 / 296)**, `loss_action = 0.178–0.244` (down from `0.684`), ETA `1.0 ep` ~15:30 CST.
+- **Run 2 — KML `5kpro` 8x RTX PRO 5000 72GB BF16 LoRA SFT (`fc_sft_lora16_ep1`, `scripts/train_flashcua_lora_5kpro.py` + `scripts/merge_flashcua_lora_mtp.py`)**:
+  - BF16 LoRA (`r=16, alpha=32`, all LLM linear layers incl. GatedDeltaNet, vision frozen, tail-only `logits_to_keep` CE loss, `10,590` turns `<= 14336`, `gbs=64`, `160` steps); merges cleanly with base `mtp.*` weights intact for native `bf16_mtp` serving.
+  - **`0.5 ep` (`checkpoint-80`) saved**: held-out `val.jsonl` (`7,836` tokens) **`eval_loss`: `0.6862 -> 0.2783` (`-59.4%`)**, **`eval_token_acc`: `81.53% -> 89.70%` (`+8.17 pp`)**.
+  - Live at `13:25 CST`: **step `122 / 160` (`epoch 0.763`)**, train loss down to `0.169`, ETA `1.0 ep` ~14:25 CST.

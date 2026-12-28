@@ -23,3 +23,6 @@ All JSON files preserve full `result.json`, `flashcua_telemetry.json`, `events.j
 - `05_clean_plain.json` (`114,665 bytes`)
 - `05_diagnostic_ngram_corruption_vs_plain.md` (`3,288 bytes`)
 - `05_ngram_corrupt.json` (`94,766 bytes`)
+
+## Qwen3.8-27B Verified Success Trajectories (`qwen38_success/`)
+See [`qwen38_success/README.md`](qwen38_success/README.md) for all **19 verified real `Qwen3.8-27B` success trajectories** (11 Yinhe H200 + 8 KML `5kpro`, including 4 zero-shot compact-protocol `<state>` + `«...»` successes and 2 RoboDojo `official80` successes) plus 4 multi-task `flashcua_sft_data_v2` compact-protocol reference samples.
