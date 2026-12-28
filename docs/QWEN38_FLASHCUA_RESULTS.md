@@ -114,8 +114,13 @@ Built deterministically via `scripts/build_flashcua_sft_data.py` (AST decompiler
 ## SFT v2 Completed Metrics & Diagnostic Eval (2026-12-28)
 
 - **Run 1 — Yinhe `2x4` H200 Full-Param SFT + 25% VQA Co-train (`dlclruvbftx1a8zi`, `v2`, COMPLETED)**:
-  - Finished all `296 / 296` steps (`1.0 ep`, `7.7 h`, `checkpoint-296` saved: `51 GB`):
+  - Finished all `296 / 296` steps (`1.0 ep`, `7.7 h`, `checkpoint-296` saved: `51 GB`, `15` base `mtp.*` tensors grafted via `scripts/graft_mtp_to_full_ckpt.py` -> `checkpoint-296-mtp`):
     - Held-out `val.jsonl` (`13,702` supervised tokens): **`eval_loss = 0.2368 (0.5 ep) -> 0.2111 (1.0 ep)`**.
+    - **Yinhe `4xH200` `LIBERO-Pro2` (`n=24`, `dlcnk5r7vdn6od7e`, `bf16_mtp + raw_flashcua_no_tools + thinking=off + --duplex-tail-prefill`)**:
+      - **SR**: **`29.2%` (`7/24`)** (up from `16.7%` = `4/24` pre-SFT on the same 24 episodes).
+      - **Wall Time**: **`63.1 s`** mean / **`58.6 s`** median / **`45.3 s`** success mean (min **`34.4 s`** — **`5.29x` faster** than `239.5 s` pre-SFT baseline).
+      - **Output & S2 Latency**: **`85.7 tok/turn`** overall (**`68.2 tok/turn`** on successes, **-90.8%** vs `743` pre-SFT), **`S2/turn = 2.56 s`** (`TTFT 0.36 s`, `decode 2.20 s` under 12-worker / 4-GPU coloc load).
+      - **Diagnostic Findings Fixed Immediately**: Zero `_fc_tmp_1 NameError` crashes; telemetry revealed two remaining bottlenecks fixed in `hexashell_hook.py` & `action_dsl.py`: (a) `_hook_session` moved before `Episode._setup()` so `Kernel` binds `wrapped_dispatch` and activates live motion-tail `TailPrefillOverlap` + dispatch timings; (b) `soft_guards=True` for `raw_flashcua_no_tools` + dual-arm camera fallback (`head`/`left_wrist`/`right_wrist`) eliminates `45+` false `FlashCUA guard failed` aborts on contact `goto!` / unreferenced `find!`.
 - **Run 2 — KML `5kpro` 8x RTX PRO 5000 72GB BF16 LoRA+MTP SFT (`fc_sft_lora16_ep1`, `v2`, COMPLETED)**:
   - Finished all `160 / 160` steps (`1.0 ep`, `4.6 h`), merged with all `15` base `mtp.*` tensors intact (`merged_hf_mtp`, `52 GB`):
     - Held-out `val.jsonl` (`7,836` tokens): **`eval_loss = 0.6862 -> 0.2783 (0.5 ep) -> 0.2687 (1.0 ep)` (`-60.8%`)**, **`eval_token_acc = 81.53% -> 89.70% -> 90.08%` (`+8.55 pp`)**.

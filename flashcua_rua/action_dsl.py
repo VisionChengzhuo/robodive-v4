@@ -1455,6 +1455,7 @@ def compile_cumulative_statements(
     *,
     dual_arm: bool,
     auto_print_unbound: bool = False,
+    soft_guards: bool = False,
 ) -> list[str]:
     """Compile cumulative statements with compiler-owned boundary tracking."""
     if not statements:
@@ -1462,7 +1463,10 @@ def compile_cumulative_statements(
     if len(statements) == 1:
         return [
             compile_ril_or_python(
-                statements[0], dual_arm=dual_arm, auto_print_unbound=auto_print_unbound
+                statements[0],
+                dual_arm=dual_arm,
+                auto_print_unbound=auto_print_unbound,
+                soft_guards=soft_guards,
             )
         ]
     cleaned_inputs = [_strip_think_tags_outside_strings(str(s)) for s in statements]
@@ -1476,7 +1480,10 @@ def compile_cumulative_statements(
         for s in cleaned_inputs
     ]
     return _compile_statement_chunks(
-        norm_chunks, dual_arm=dual_arm, auto_print_unbound=auto_print_unbound
+        norm_chunks,
+        dual_arm=dual_arm,
+        auto_print_unbound=auto_print_unbound,
+        soft_guards=soft_guards,
     )
 
 
@@ -1485,6 +1492,7 @@ def compile_ril_or_python(
     *,
     dual_arm: bool,
     auto_print_unbound: bool = False,
+    soft_guards: bool = False,
 ) -> str:
     """Compile FlashCUA «...» action blocks (or pass pure Python unchanged)."""
     if not code_or_text:
@@ -1500,7 +1508,10 @@ def compile_ril_or_python(
 
     normalized = _preprocess_flashcua_text(cleaned)
     compiled_chunks = _compile_statement_chunks(
-        [normalized], dual_arm=dual_arm, auto_print_unbound=auto_print_unbound
+        [normalized],
+        dual_arm=dual_arm,
+        auto_print_unbound=auto_print_unbound,
+        soft_guards=soft_guards,
     )
     result = compiled_chunks[0] if compiled_chunks else ""
     if code_or_text.endswith("\n") and not result.endswith("\n"):
@@ -1762,6 +1773,7 @@ def _compile_statement_chunks(
     *,
     dual_arm: bool,
     auto_print_unbound: bool = False,
+    soft_guards: bool = False,
 ) -> list[str]:
     """Compile chunks of FlashCUA/Python lines into guarded HexaShell Python."""
     lines_with_owner: list[tuple[int, str]] = []
@@ -1916,6 +1928,8 @@ def _compile_statement_chunks(
         into: list[str] | None = None,
         consume_all: bool = False,
     ) -> None:
+        if soft_guards and specific_vars is None:
+            return
         dest = out_lines if into is None else into
         in_branch_chain = bool(current_chain_promoted) and _active_branch_root(indent_len) is not None
         for var in list(pending_vars.keys()):
@@ -2343,18 +2357,37 @@ def _compile_statement_chunks(
                 str_query = _is_string_literal_expr(act.pos_args[0])
                 if str_query is not None:
                     f_tmp, tmp_counter = _next_unique_name("_fc_find_", tmp_counter)
-                    dest.append(f"{indent}{f_tmp} = robot.find('agentview', {act.pos_args[0]})")
+                    cam_seq = ("head", "left_wrist", "right_wrist") if dual_arm else ("agentview", "wrist")
+                    dest.append(f"{indent}{f_tmp} = robot.find({cam_seq[0]!r}, {act.pos_args[0]})")
                     f_cond, f_msg = _guard_cond_and_msg(
                         f_tmp, "find", label=f"measure {act.pos_args[0]}"
                     )
-                    dest.append(
-                        f"{indent}if not ({f_cond}): {f_tmp} = robot.find('wrist', {act.pos_args[0]})"
-                    )
-                    dest.append(f"{indent}if not ({f_cond}): raise RuntimeError({f_msg})")
+                    for fb_cam in cam_seq[1:]:
+                        dest.append(
+                            f"{indent}if not ({f_cond}): {f_tmp} = robot.find({fb_cam!r}, {act.pos_args[0]})"
+                        )
                     call_expr = (
                         f"robot.measure(({f_tmp}[0] if (hasattr({f_tmp}, '__getitem__') "
                         f"and not hasattr({f_tmp}, 'xyz')) else {f_tmp}))"
                     )
+                    if soft_guards:
+                        if dest_lines is None and assign_target is not None:
+                            _preserve_pending_rebind(
+                                {assign_target} - generated_temp_vars,
+                                indent,
+                                indent_len,
+                                preserve_outer=False,
+                            )
+                        dest.append(f"{indent}if ({f_cond}):")
+                        dest.append(f"{indent}    {t_var} = {call_expr}")
+                        if auto_print_unbound and assign_target is None:
+                            dest.append(f"{indent}    print({t_var})")
+                        dest.append(f"{indent}else:")
+                        dest.append(f"{indent}    {t_var} = None")
+                        if auto_print_unbound and assign_target is None:
+                            dest.append(f"{indent}    print({f'Nothing found for {str_query!r}'!r})")
+                        return t_var, local_last_find
+                    dest.append(f"{indent}if not ({f_cond}): raise RuntimeError({f_msg})")
                 else:
                     read_vs = _extract_read_names(act.pos_args[0])
                     if read_vs:

@@ -214,3 +214,24 @@ def test_config_duplex_tail_prefill_and_compiled_ast_allowlist() -> None:
     assert "print(_fc_tmp_0)" in compiled
     assert _is_compiled_ril_only_ast(compiled) is True
 
+    # Soft guards in raw_flashcua_no_tools prevent false aborts on contact goto/missing label & use dual-arm cameras
+    soft_single = compile_ril_or_python(
+        "«measure!'book' > measure!'caddy' > goto!0.5,0.1,0.06 > grip!0 > look!'agentview'»",
+        dual_arm=False,
+        auto_print_unbound=True,
+        soft_guards=True,
+    )
+    assert "raise RuntimeError" not in soft_single
+    assert "Nothing found for 'caddy'" in soft_single
+
+    soft_dual = compile_ril_or_python(
+        "«measure!'pink bottle'»",
+        dual_arm=True,
+        auto_print_unbound=True,
+        soft_guards=True,
+    )
+    assert "robot.find('head', 'pink bottle')" in soft_dual
+    assert "robot.find('left_wrist', 'pink bottle')" in soft_dual
+    assert "agentview" not in soft_dual
+
+

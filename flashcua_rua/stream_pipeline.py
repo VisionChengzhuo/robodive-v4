@@ -1062,6 +1062,7 @@ def compile_cumulative_statement(
     *,
     dual_arm: bool = False,
     auto_print_unbound: bool = False,
+    soft_guards: bool = False,
 ) -> str:
     """Compile the last statement in ``cum_raw_stmts`` via compiler-owned boundary tracking."""
     if not cum_raw_stmts:
@@ -1069,12 +1070,20 @@ def compile_cumulative_statement(
     latest = cum_raw_stmts[-1]
     if _compile_cumulative_statements is not None:
         compiled_list = _compile_cumulative_statements(
-            cum_raw_stmts, dual_arm=dual_arm, auto_print_unbound=auto_print_unbound
+            cum_raw_stmts,
+            dual_arm=dual_arm,
+            auto_print_unbound=auto_print_unbound,
+            soft_guards=soft_guards,
         )
         return compiled_list[-1] if compiled_list else latest
     if _compile_ril_or_python is None:
         return latest
-    return _compile_ril_or_python(latest, dual_arm=dual_arm, auto_print_unbound=auto_print_unbound)
+    return _compile_ril_or_python(
+        latest,
+        dual_arm=dual_arm,
+        auto_print_unbound=auto_print_unbound,
+        soft_guards=soft_guards,
+    )
 
 
 class CumulativeRILCompiler:
@@ -1086,10 +1095,12 @@ class CumulativeRILCompiler:
         dual_arm: bool = False,
         enable_ril_dsl: bool = True,
         auto_print_unbound: bool = False,
+        soft_guards: bool = False,
     ) -> None:
         self.dual_arm = bool(dual_arm)
         self.enable_ril_dsl = bool(enable_ril_dsl)
         self.auto_print_unbound = bool(auto_print_unbound)
+        self.soft_guards = bool(soft_guards)
         self.history: list[str] = []
         self._tracked_vars: set[str] = set()
         self._seen_internal_idents: set[str] = set()
@@ -1144,6 +1155,7 @@ class CumulativeRILCompiler:
             candidate,
             dual_arm=self.dual_arm,
             auto_print_unbound=self.auto_print_unbound,
+            soft_guards=self.soft_guards,
         )
         self.history.append(stmt)
         for m in re.finditer(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*(?::[^=\n]+)?=(?!=)", stmt):
@@ -1155,6 +1167,7 @@ class CumulativeRILCompiler:
             dual_arm=self.dual_arm,
             enable_ril_dsl=self.enable_ril_dsl,
             auto_print_unbound=self.auto_print_unbound,
+            soft_guards=self.soft_guards,
         )
         c.history = list(self.history)
         c._tracked_vars = set(self._tracked_vars)
