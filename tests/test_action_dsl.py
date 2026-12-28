@@ -640,7 +640,9 @@ def test_build_compact_system_prompt_preserves_frames_and_strips_prose() -> None
 
     cfg_raw = HarnessConfig.from_ablation_id("A7", bench="liberopro2", raw_flashcua_no_tools=True)
     out_raw = build_compact_system_prompt(base_prompt, cfg_raw)
-    assert "no JSON/XML or python() tool-call wrappers" in out_raw
+    assert "zero JSON/XML or tool-call wrappers" in out_raw
+    assert "robot." not in out_raw
+    assert "grip!open" not in out_raw
     assert "«finish!" in out_raw
 
     cfg_full = HarnessConfig.from_ablation_id("A1", bench="robodojo")

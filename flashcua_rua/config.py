@@ -797,6 +797,7 @@ _BASE_PRESET: dict[str, Any] = {
     "serving_profile": "bf16_plain",
     "use_upstream_baseline": False,
     "raw_flashcua_no_tools": False,
+    "duplex_tail_prefill": False,
 }
 
 _ABLATION_DELTAS: dict[str, dict[str, Any]] = {
@@ -850,6 +851,7 @@ class HarnessConfig:
     serving_profile: str = "fp8_kvfp8_ngram"
     use_upstream_baseline: bool = False
     raw_flashcua_no_tools: bool = False
+    duplex_tail_prefill: bool = False
 
     def __post_init__(self) -> None:
         self.validate()
@@ -866,6 +868,7 @@ class HarnessConfig:
             "idle_compress",
             "use_upstream_baseline",
             "raw_flashcua_no_tools",
+            "duplex_tail_prefill",
         ):
             val = getattr(self, bool_field)
             if not isinstance(val, bool):

@@ -111,14 +111,41 @@ Built deterministically via `scripts/build_flashcua_sft_data.py` (AST decompiler
 | KML `5kpro` `Qwen3.8-27B` (pre-SFT, 4w) | `Raw FlashCUA + bf16_mtp` | LIBERO-Pro2 `smoke_16` | `22.79 s` | `16.48 s` (min `9.11 s`) | `1.65 s` | `593` | `28.3` |
 | Yinhe H200 `Fast-RUA-27B-SFT` (post-SFT ref) | `A6 + adaptive_turn1` (no MTP) | LIBERO-Pro2 | — | **`2.26–2.61 s`** | `0.24–0.26 s` | `75–82` | `34.5–37.4` |
 
-## SFT v2 & Live Training Status (2026-12-28 13:25 CST)
+## SFT v2 Completed Metrics & Diagnostic Eval (2026-12-28)
 
-- **Dataset (`flashcua_sft_data_v2`)**: `14,161` train turns (`2,594` unique episodes: LIBERO `5,698`, RoboCasa `3,236`, RoboDojo `3,103`, RoboTwin 2.0 `2,124`) + `142` held-out val turns (`19` episodes). Independently verified **100.00%** (`78,572 / 78,572` turns) `<state>` + `compile_ril_or_python()` + `ast.parse()` pass with `0` failures (`train.jsonl` SHA-256 `3c7d54cb...`, `val.jsonl` SHA-256 `1b7e1ac7...`).
-- **Run 1 — Yinhe `2x4` H200 Full-Param SFT + 25% VQA Co-train (`dlclruvbftx1a8zi`, `scripts/dlc_sft_flashcua_qwen27b.sh`)**:
-  - Inherits `Fast-RUA/sft` DeepSpeed ZeRO-2 (`75%` FlashCUA-RUA compact action + `25%` `track_c_vqa_cotrain`, `MAX_LENGTH=65536`, `gbs=64`, `LR=1e-5`, `296` steps).
-  - **`0.5 ep` (`checkpoint-148`) saved**: held-out `val.jsonl` (`13,702` supervised tokens) **`eval_loss = 0.2368`**.
-  - Live at `13:25 CST`: **`epoch 0.668` (~step 197 / 296)**, `loss_action = 0.178–0.244` (down from `0.684`), ETA `1.0 ep` ~15:30 CST.
-- **Run 2 — KML `5kpro` 8x RTX PRO 5000 72GB BF16 LoRA SFT (`fc_sft_lora16_ep1`, `scripts/train_flashcua_lora_5kpro.py` + `scripts/merge_flashcua_lora_mtp.py`)**:
-  - BF16 LoRA (`r=16, alpha=32`, all LLM linear layers incl. GatedDeltaNet, vision frozen, tail-only `logits_to_keep` CE loss, `10,590` turns `<= 14336`, `gbs=64`, `160` steps); merges cleanly with base `mtp.*` weights intact for native `bf16_mtp` serving.
-  - **`0.5 ep` (`checkpoint-80`) saved**: held-out `val.jsonl` (`7,836` tokens) **`eval_loss`: `0.6862 -> 0.2783` (`-59.4%`)**, **`eval_token_acc`: `81.53% -> 89.70%` (`+8.17 pp`)**.
-  - Live at `13:25 CST`: **step `122 / 160` (`epoch 0.763`)**, train loss down to `0.169`, ETA `1.0 ep` ~14:25 CST.
+- **Run 1 — Yinhe `2x4` H200 Full-Param SFT + 25% VQA Co-train (`dlclruvbftx1a8zi`, `v2`, COMPLETED)**:
+  - Finished all `296 / 296` steps (`1.0 ep`, `7.7 h`, `checkpoint-296` saved: `51 GB`):
+    - Held-out `val.jsonl` (`13,702` supervised tokens): **`eval_loss = 0.2368 (0.5 ep) -> 0.2111 (1.0 ep)`**.
+- **Run 2 — KML `5kpro` 8x RTX PRO 5000 72GB BF16 LoRA+MTP SFT (`fc_sft_lora16_ep1`, `v2`, COMPLETED)**:
+  - Finished all `160 / 160` steps (`1.0 ep`, `4.6 h`), merged with all `15` base `mtp.*` tensors intact (`merged_hf_mtp`, `52 GB`):
+    - Held-out `val.jsonl` (`7,836` tokens): **`eval_loss = 0.6862 -> 0.2783 (0.5 ep) -> 0.2687 (1.0 ep)` (`-60.8%`)**, **`eval_token_acc = 81.53% -> 89.70% -> 90.08%` (`+8.55 pp`)**.
+  - Diagnostic `LIBERO-Pro2 smoke_16` (`raw_flashcua_no_tools + thinking=off + bf16_mtp`): `3/16` (`18.8%`), **`96.5 tok/turn`** (down **-85.8%** from `681` pre-SFT; successful episodes **`58–65 tok/turn`**, `3.05–3.07 s/turn` decode on `5kpro`, `140.2 s` mean success wall time).
+  - Crucially, `eval_v2_lp2` surfaced `78` early stream aborts caused by a hidden subprocess-kernel bug in `_perception_fn` (`NameError: _fc_tmp_1`) plus the 3 `v2` data bugs audited below — all fixed in `v3`.
+
+## Clean & Simulation-Verified `v3` Dataset + True-Duplex 3-Stage Runtime (2026-12-28)
+
+### 1. All 3 `v2` Data Audit Bugs Fixed in `flashcua_sft_data_v3`
+| Audit Item | `v2` (Before Fix) | `v3` (After Fix, Verified) |
+|---|---|---|
+| Causal grasping state (`hold=0\|1` / `hold=L,R`) | `0 / 77,413` (`0.0%`, all `hold=0` despite `22,328` `(holding)` obs) | **`17,832 / 77,413` (`23.03%`)** train, **`281 / 1,159` (`24.25%`)** val non-zero causal hold |
+| Legacy `robot.<method>` & `"persistent Python session"` in system prompt | `14,161 / 14,161` had `robot.*` residue; `11,058` had `"Python"` | **`0 / 14,161` `robot.<method>`**, **`0 / 14,161` `Python`**, completely sanitized `raw_only` prompt |
+| Unified gripper syntax (`0`=close, `1`=open) | Mixed `grip!open` (sys), `grip!0/1` (standalone), `grip='open'` (`goto!`) | **`0 / 14,161` `grip!open`**, **`0 / 77,413` `grip='open'/'close'`**, unified `0`/`1` everywhere |
+| Dataset SHA-256 & `Fast-RUA/sft --check-data` | — | `train.jsonl` (`14,161` recs / `77,413` turns, `83d31c26...`), `val.jsonl` (`142` recs / `1,159` turns, `c62fcd66...`), `--check-data` **100% PASS** |
+
+### 2. Real Live LIBERO-Pro2 MuJoCo Physics Simulation Replay Verification (`scripts/verify_v3_in_sim.py`)
+Replayed `flashcua_sft_data_v3` compact `<state>+«...»` turns end-to-end through an in-process OpenAI replay server driving the **real HexaShell `Episode` + `FlashCUAHexaShellAdapter(raw_flashcua_no_tools=True)` + `LiberoPro2Session` (MuJoCo physics + live SAM3)**:
+- **Initial Replay Catch**: Immediately caught a live runtime bug in `flashcua_rua/adapters/hexashell_hook.py` (`_perception_fn` skipped `kernel.run(compiled)` for subprocess HexaShell kernels because `"print"` was absent from `_ALLOWED_COMPILED_BUILTINS` and `kernel_ns is not None` gated subprocess kernels, causing `NameError: _fc_tmp_1` whenever `measure! > goto!` chained in `stream_exec=True`). Fixed in `hexashell_hook.py` + regression-tested (`185/185` pytest PASS).
+- **Post-Fix Live MuJoCo Verification Result**:
+  - `val.jsonl` (`5/5` episodes, `39/39` turns): **`total_dsl_api_errors = 0`**, live MuJoCo `(holding)` verified (`ep01242`).
+  - `train.jsonl` (`5/5` episodes, `62/62` turns): **`total_dsl_api_errors = 0`**, live MuJoCo `(holding)` verified in `3/5` episodes (`ep00063`, `ep00360`, `ep00496`).
+  - **Combined**: **`10 / 10` episodes (`101 / 101` turns) replayed in live MuJoCo physics + SAM3 with `0` DSL/API errors**.
+
+### 3. True-Duplex 3-Stage Runtime (Zero New Vocab Tokens)
+Preserves Qwen's existing text vocabulary (`«...»`, `!`, `>`, `|`, zero tokenizer edits) and combines:
+1. **FlashCUA Tail Capture + Async ViT/KV Prefill Overlap (`TailPrefillOverlap`, `HarnessConfig.duplex_tail_prefill`)**: Wired into `hexashell_hook.py` `wrapped_dispatch` to asynchronously overlap KV prefix cache warmup during robot motion duration without racing the single-threaded simulator RPC socket.
+2. **FastVLA Macro-Chunk Async Ring Queue (`DuplexChunkExecutor` in `flashcua_rua/duplex_runtime.py`)**: Decouples S2 generation from S1 execution over `«a1 > a2 > a3»` chunks for zero inter-chunk bubble.
+3. **Ora-Omni Mid-Motion Observation Ticks & Preemption (`cont!` / `abort! > ...` / `sync!` in `action_dsl.py` & `duplex_runtime.py`)**: Zero-vocab-expansion text primitives supporting uninterrupted continuation, immediate queue flush & replanning, and precision settle barriers.
+
+### 4. Active Clean `v3` SFT Runs (Launched 2026-12-28 15:35 CST)
+- **Yinhe `2x4` H200 Full-Param SFT + 25% VQA Co-train (`dlcnu14wb633xnvm`)**: `q38-flashcua-v3-sft-2x4-ep1`, `DATA_DIR=/mnt/project/humanoid-vla/tcz/flashcua_sft_data_v3`, `296` steps (`1.0 ep`), scheduled on `8xH200`.
+- **KML `5kpro` 8x RTX PRO 5000 72GB BF16 LoRA+MTP SFT (`fc_sft_v3_lora16_ep1`)**: `DATA=/ytech_m2v8_hdd/tcz/flashcua_sft_data_v3`, `OUT=/ytech_m2v8_hdd/tcz/flashcua_sft_runs/q38_flashcua_v3_lora16_ep1`, `LORA_R=16, LORA_ALPHA=32, MAX_LENGTH=14336, ATTN_IMPL=sdpa`, `160` steps (`1.0 ep`).

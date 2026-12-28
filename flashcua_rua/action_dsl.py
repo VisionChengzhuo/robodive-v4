@@ -493,6 +493,9 @@ _ALLOWED_ACTION_KWARGS: dict[str, frozenset[str]] = {
     "arc": frozenset({"arm", "axis", "angle", "radius", "steps", "speed", "path", "contact", "gentle", "dry_run"}),
     "drive": frozenset({"left", "forward", "turn", "to", "heading", "speed"}),
     "state": frozenset(),
+    "cont": frozenset(),
+    "abort": frozenset(),
+    "sync": frozenset(),
     "finish": frozenset({"ok", "success", "summary", "message", "result"}),
     "done": frozenset({"summary", "message", "result"}),
 }
@@ -719,9 +722,9 @@ def _parse_and_validate_action(step_text: str, *, dual_arm: bool) -> _ParsedActi
         if total_open > 1:
             raise ValueError(f"Conflicting gripper opening/close arguments in grip!{raw_args}")
 
-    elif name == "state":
+    elif name in ("state", "cont", "abort", "sync"):
         if pos_args or kw_pairs:
-            raise ValueError(f"state! takes no arguments, got {raw_args!r}")
+            raise ValueError(f"{name}! takes no arguments, got {raw_args!r}")
 
     elif name == "wait":
         if len(pos_args) > 1 or (len(pos_args) == 1 and kw_pairs):
@@ -1701,6 +1704,12 @@ def _inline_action_expr(
     if act.name == "state":
         return "robot.state()"
 
+    if act.name in ("cont", "abort"):
+        return "None"
+
+    if act.name == "sync":
+        return "robot.wait(0)"
+
     if act.name == "wait":
         formatted = [*act.pos_args, *(f"{k}={v}" for k, v in act.kw_pairs)]
         return f"robot.wait({', '.join(formatted)})"
@@ -2445,6 +2454,15 @@ def _compile_statement_chunks(
                 dest.append(f"{indent}print({call_expr})" if auto_print_unbound else f"{indent}{call_expr}")
             return assign_target, local_last_find
 
+        if act.name in ("cont", "abort"):
+            dest.append(f"{indent}pass  # flashcua:{act.name}")
+            return None, local_last_find
+
+        if act.name == "sync":
+            _flush_before_step(None)
+            dest.append(f"{indent}robot.wait(0)")
+            return None, local_last_find
+
         if act.name in ("wait", "home", "arc", "drive"):
             if act.name == "home":
                 pos_norm = [_normalize_arm_token(a) if _is_arm_token(a) else a for a in act.pos_args]
@@ -2622,7 +2640,7 @@ def _compile_statement_chunks(
             f"{indent}with _fc_cf.ThreadPoolExecutor(max_workers={len(par_fn_names)}) as _fc_pool:"
         )
         out_lines.append(
-            f"{indent}    {fut_list_var} = [_fc_pool.submit(_fn) for _fn in ({', '.join(par_fn_names)})]"
+            f"{indent}    {fut_list_var} = list(map(_fc_pool.submit, ({', '.join(par_fn_names)})))"
         )
         res_tuple_expr = f"tuple(_f.result() for _f in {fut_list_var})"
         if assign_target is not None:
@@ -2979,42 +2997,78 @@ _CONVERSATIONAL_FLUFF_RE = re.compile(
 
 
 _RAW_MODE_STRIP_TOOL_RE = re.compile(
-    r"(?:\b(?:python\s*\(|call\s+the\s+python\s+tool|tool_call|finish\s*\()\b|</?tool_call>)",
+    r"(?:"
+    r"\b(?:python\s*\(|call\s+the\s+python\s+tool|tool_call|finish\s*\(|persistent\s+python|"
+    r"python\s+session|python\s+action|python\s+code|python\s+tool|sandboxed|numpy|math,\s*cv2|"
+    r"variables,\s*functions\s+and\s+imports|import\s+\w+|from\s+\w+\s+import|print\s*\(|"
+    r"def\s+\w+\s*\(|for\s+\w+\s+in\b|isinstance\s*\(|hasattr\s*\(|try:|except\b)\b"
+    r"|</?tool_call>|`python`"
+    r")",
     re.IGNORECASE,
 )
+
+_RAW_LEGACY_API_REWRITES: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"`?robot\.find\([^)]*\)`?"), "`find!cam,query`"),
+    (re.compile(r"`?robot\.measure\([^)]*\)`?"), "`measure!target`"),
+    (re.compile(r"`?robot\.to_world\([^)]*\)`?"), "`world!cam,u,v`"),
+    (re.compile(r"`?robot\.look\([^)]*\)`?"), "`look!cam`"),
+    (re.compile(r"`?robot\.goto\([^)]*\)`?"), "`goto!...`"),
+    (re.compile(r"`?robot\.gripper\([^)]*\)`?"), "`grip!0|1`"),
+    (re.compile(r"`?robot\.both\([^)]*\)`?"), "`goto!left,... | goto!right,...`"),
+    (re.compile(r"`?robot\.arc\([^)]*\)`?"), "`arc!...`"),
+    (re.compile(r"`?robot\.drive\([^)]*\)`?"), "`drive!...`"),
+    (re.compile(r"`?robot\.home\([^)]*\)`?"), "`home!`"),
+    (re.compile(r"`?robot\.wait\([^)]*\)`?"), "`wait!steps`"),
+    (re.compile(r"`?robot\.state\(\)(?:\.[a-z0-9_.<>]+)*`?", re.IGNORECASE), "`state!`"),
+    (re.compile(r"\brobot\.[a-z_][a-z0-9_]*", re.IGNORECASE), "action"),
+    (re.compile(r"\bgrip\s*=\s*['\"]open['\"]", re.IGNORECASE), "grip=1"),
+    (re.compile(r"\bgrip\s*=\s*['\"]close['\"]", re.IGNORECASE), "grip=0"),
+    (re.compile(r"\bPython\b", re.IGNORECASE), "FlashCUA"),
+)
+
+
+def _sanitize_raw_prompt_line(line: str) -> str:
+    out = line
+    for pat, repl in _RAW_LEGACY_API_REWRITES:
+        out = pat.sub(repl, out)
+    return out
 
 
 def _ril_legend(*, dual_arm: bool, raw_only: bool = False) -> str:
     if raw_only:
         if dual_arm:
             return (
-                "STRICT OUTPUT FORMAT (FlashCUA «...» protocol, NO JSON/XML/python() tool calls):\n"
-                "Every turn, output an optional 1-line `<state>phase=...; L=...; R=...; ok=1</state>` followed by "
-                "ONE raw `«...»` action block. Operators: `!` = call, `>` = sequential fail-fast chain, `|` = parallel dual-arm.\n"
-                "Primitives: find!cam,query | measure!\"obj\" or measure!cam,(u,v) | world!cam,u,v[,z=...] | "
-                "look!cam[,crop=...,zoom=...,tile=True] | goto!arm,x,y,z[,pitch=...,yaw=...,roll=...,grip=...,path=\"line\"] | "
-                "grip!arm,0 (close) or grip!arm,1 (open) | wait!steps | home![arm] | state! | finish!True,\"summary\"\n"
+                "STRICT OUTPUT FORMAT (FlashCUA-RUA v3 «...» protocol, zero JSON/XML/tool wrappers):\n"
+                "Every turn, output 1 causal state line `<state>t=N; phase=...; hold=L,R; ok=0|1; budget=fast|normal|deep</state>` "
+                "followed by ONE raw `«...»` action block. Operators: `!` = call, `>` = sequential fail-fast chain, `|` = parallel dual-arm.\n"
+                "Gripper convention everywhere: `0` = close, `1` = open, or float `0..1` (never `'open'`/`'close'`).\n"
+                "Primitives: find!cam,query | measure!\"obj\" or measure!cam,u,v | world!cam,u,v[,z=...] | "
+                "look!cam[,crop=...,zoom=...,tile=True,grid=True] | goto!arm,x,y,z[,by=(dx,dy,dz),pitch=...,yaw=...,roll=...,grip=0|1,path=\"line\"] | "
+                "grip!arm,0 (close) | grip!arm,1 (open) | arc!arm,... | wait!steps | home![arm] | state! | "
+                "cont! (duplex continue in-flight chunk) | abort! > ... (duplex preempt & replan) | sync! (settle barrier) | finish!True,\"summary\"\n"
                 "Examples:\n"
-                "<state>phase=locate; L=idle; R=idle; ok=1</state>\n"
+                "<state>t=0; phase=init; hold=0,0; ok=1; budget=normal</state>\n"
                 "«find!\"head\",\"red cup\" > measure! > look!\"head\",grid=True»\n"
-                "<state>phase=dual_move; L=cup; R=plate; ok=1</state>\n"
-                "«goto!left,0.35,0.18,0.12,pitch=90,yaw=0 | goto!right,0.35,-0.18,0.12,pitch=90,yaw=0»\n"
-                "<state>phase=grasp; L=at_cup; R=idle; ok=1</state>\n"
+                "<state>t=2; phase=move; hold=0,0; ok=1; budget=fast</state>\n"
+                "«goto!left,0.35,0.18,0.12,pitch=90,yaw=0,grip=1 | goto!right,0.35,-0.18,0.12,pitch=90,yaw=0,grip=1»\n"
+                "<state>t=3; phase=grasp; hold=0,0; ok=1; budget=fast</state>\n"
                 "«goto!left,0.35,0.18,0.05,path=\"line\" > grip!left,0 > goto!left,0.35,0.18,0.22»"
             )
         return (
-            "STRICT OUTPUT FORMAT (FlashCUA «...» protocol, NO JSON/XML/python() tool calls):\n"
-            "Every turn, output an optional 1-line `<state>phase=...; obj=...; grip=...; ok=1</state>` followed by "
-            "ONE raw `«...»` action block. Operators: `!` = call, `>` = sequential fail-fast chain.\n"
-            "Primitives: find!cam,query | measure!\"obj\" or measure!cam,(u,v) | world!cam,u,v[,z=...] | "
-            "look!cam[,crop=...,zoom=...,tile=True,grid=True] | goto!x,y,z[,pitch=...,yaw=...,roll=...,grip=...,path=\"line\"] | "
-            "grip!0 (close) or grip!1 (open) | wait!steps | home! | state! | finish!True,\"summary\"\n"
+            "STRICT OUTPUT FORMAT (FlashCUA-RUA v3 «...» protocol, zero JSON/XML/tool wrappers):\n"
+            "Every turn, output 1 causal state line `<state>t=N; phase=...; hold=0|1; ok=0|1; budget=fast|normal|deep</state>` "
+            "followed by ONE raw `«...»` action block. Operators: `!` = call, `>` = sequential fail-fast chain.\n"
+            "Gripper convention everywhere: `0` = close, `1` = open, or float `0..1` (never `'open'`/`'close'`).\n"
+            "Primitives: find!cam,query | measure!\"obj\" or measure!cam,u,v | world!cam,u,v[,z=...] | "
+            "look!cam[,crop=...,zoom=...,tile=True,grid=True] | goto!x,y,z[,by=(dx,dy,dz),pitch=...,yaw=...,roll=...,grip=0|1,speed=...,path=\"line\"] | "
+            "grip!0 (close) | grip!1 (open) | arc!... | drive!... | wait!steps | home! | state! | "
+            "cont! (duplex continue in-flight chunk) | abort! > ... (duplex preempt & replan) | sync! (settle barrier) | finish!True,\"summary\"\n"
             "Examples:\n"
-            "<state>phase=locate; obj=book; grip=open; ok=1</state>\n"
+            "<state>t=0; phase=init; hold=0; ok=1; budget=normal</state>\n"
             "«find!\"agentview\",\"book\" > measure! > look!\"agentview\",grid=True»\n"
-            "<state>phase=grasp; obj=book@(0.42,-0.11,0.14); grip=open; ok=1</state>\n"
-            "«goto!0.42,-0.11,0.22,pitch=90,yaw=0 > goto!0.42,-0.11,0.14 > grip!0 > goto!0.42,-0.11,0.28»\n"
-            "<state>phase=done; obj=book@goal; grip=open; ok=1</state>\n"
+            "<state>t=2; phase=grasp; hold=0; ok=1; budget=fast</state>\n"
+            "«goto!0.42,-0.11,0.22,pitch=90,yaw=0,grip=1 > goto!0.42,-0.11,0.14 > grip!0 > goto!0.42,-0.11,0.28»\n"
+            "<state>t=5; phase=done; hold=0; ok=1; budget=fast</state>\n"
             "«finish!True,\"placed book on target\"»"
         )
     if dual_arm:
@@ -3051,10 +3105,12 @@ def build_compact_system_prompt(base_prompt: str, cfg: HarnessConfig) -> str:
         stripped = rstripped.strip()
         if stripped.startswith("```"):
             in_code_fence = not in_code_fence
-            preserved_lines.append(rstripped)
+            if not raw_only:
+                preserved_lines.append(rstripped)
             continue
         if in_code_fence:
-            preserved_lines.append(rstripped)
+            if not raw_only:
+                preserved_lines.append(rstripped)
             continue
         if not stripped:
             if preserved_lines and preserved_lines[-1] != "":
@@ -3070,7 +3126,12 @@ def build_compact_system_prompt(base_prompt: str, cfg: HarnessConfig) -> str:
                 continue
         if _CONVERSATIONAL_FLUFF_RE.search(stripped) and not _SPEC_KEEP_RE.search(stripped):
             continue
-        if raw_only and _RAW_MODE_STRIP_TOOL_RE.search(stripped):
+        if raw_only:
+            if _RAW_MODE_STRIP_TOOL_RE.search(stripped):
+                continue
+            cleaned = _sanitize_raw_prompt_line(rstripped)
+            if cleaned.strip():
+                preserved_lines.append(cleaned)
             continue
         preserved_lines.append(rstripped)
 
@@ -3085,19 +3146,21 @@ def build_compact_system_prompt(base_prompt: str, cfg: HarnessConfig) -> str:
     if raw_only:
         role_line = (
             "Role: Real-time Robot-Use Agent. Emit raw «...» FlashCUA actions directly "
-            "(!=call, >=then, |=parallel); no JSON/XML or python() tool-call wrappers."
+            "(!=call, >=then, |=parallel); zero JSON/XML or tool-call wrappers."
         )
         if cfg.dual_arm:
             api_block = (
-                "Actions (dual-arm, 512x512 px ints 0..511): "
-                "find!cam,text (-> list[Mask]) | measure!mask_or_(cam,(u,v)) | "
-                "world!cam,u,v | look!cam | goto!arm,(x,y,z),... | grip!arm,open | state! | finish!ok,summary"
+                "Actions (dual-arm, 512x512 px ints 0..511, gripper 0=close 1=open): "
+                "find!cam,query | measure!\"obj\" or measure!cam,u,v | "
+                "world!cam,u,v | look!cam | goto!arm,x,y,z[,grip=0|1,...] | "
+                "grip!arm,0 | grip!arm,1 | arc!arm,... | wait!steps | home![arm] | state! | cont! | abort! | sync! | finish!ok,summary"
             )
         else:
             api_block = (
-                "Actions (single-arm, 512x512 px ints 0..511): "
-                "find!cam,text (-> list[Mask]) | measure!mask_or_(cam,(u,v)) | "
-                "world!cam,u,v | look!cam | goto!(x,y,z),... | grip!open | state! | finish!ok,summary"
+                "Actions (single-arm, 512x512 px ints 0..511, gripper 0=close 1=open): "
+                "find!cam,query | measure!\"obj\" or measure!cam,u,v | "
+                "world!cam,u,v | look!cam | goto!x,y,z[,grip=0|1,...] | "
+                "grip!0 | grip!1 | arc!... | drive!... | wait!steps | home! | state! | cont! | abort! | sync! | finish!ok,summary"
             )
     else:
         if cfg.enable_ril_dsl:

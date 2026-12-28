@@ -399,7 +399,11 @@ def _format_robot_call(
         kw_map = {kw.arg: kw.value for kw in call.keywords if kw.arg is not None}
         if "left" not in kw_map or "right" not in kw_map:
             return None, None, "both_missing_arm"
-        shared = [f"{kw.arg}={_unparse(kw.value)}" for kw in call.keywords if kw.arg not in ("left", "right", None)]
+        shared = [
+            f"{kw.arg}={_format_grip_arg(kw.value) if kw.arg == 'grip' else _unparse(kw.value)}"
+            for kw in call.keywords
+            if kw.arg not in ("left", "right", None)
+        ]
         left_elts = _is_literal_tuple_or_list(kw_map["left"])
         right_elts = _is_literal_tuple_or_list(kw_map["right"])
         left_tgt = ",".join(_unparse(e) for e in left_elts) if (left_elts and len(left_elts) == 3) else _unparse(kw_map["left"])
@@ -522,7 +526,10 @@ def _format_robot_call(
         return f"grip!{','.join(parts)}", "grip", ""
 
     if prim == "goto":
-        kw_strs = [f"{k}={_format_arm_arg(v) if k == 'arm' else _unparse(v)}" for k, v in kws]
+        kw_strs = [
+            f"{k}={_format_arm_arg(v) if k == 'arm' else (_format_grip_arg(v) if k == 'grip' else _unparse(v))}"
+            for k, v in kws
+        ]
         if dual_arm and args:
             arm_str = _format_arm_arg(args[0])
             rest = args[1:]
@@ -541,7 +548,9 @@ def _format_robot_call(
         parts = [_unparse(a) for a in args] + kw_strs
         return f"goto!{','.join(parts)}", "goto", ""
 
-    parts = [_unparse(a) for a in args] + [f"{k}={_unparse(v)}" for k, v in kws]
+    parts = [_unparse(a) for a in args] + [
+        f"{k}={_format_grip_arg(v) if k == 'grip' else _unparse(v)}" for k, v in kws
+    ]
     return f"{prim}!{','.join(parts)}", prim, ""
 
 
@@ -920,19 +929,98 @@ def decompile_python_to_flashcua(
     return DecompileResult(True, flashcua, "ok", prims)
 
 
+_HOLD_TRUE_RE = re.compile(r"(?:\(holding\)|holding\s*[:=]\s*True|closed\s+on\s+something)", re.IGNORECASE)
+_HOLD_CLEAR_RE = re.compile(
+    r"(?:\b(?:opened|open\b|empty|nothing|not\s+holding|closed\s+empty|released|dropped)\b|holding\s*[:=]\s*False)",
+    re.IGNORECASE,
+)
+
+
+def update_causal_holding_state(
+    hold_l: int,
+    hold_r: int,
+    tool_text: str,
+    *,
+    dual_arm: bool,
+) -> tuple[int, int]:
+    """Causally update persistent gripper holding state from tool execution feedback lines."""
+    if not tool_text:
+        return hold_l, hold_r
+    for raw_line in tool_text.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        low = line.lower()
+        is_grip_or_state = (
+            low.startswith("grip")
+            or low.startswith("state")
+            or low.startswith("left:")
+            or low.startswith("right:")
+            or "dropped" in low
+            or "holding=" in low
+            or "holding:" in low
+            or "(holding)" in low
+        )
+        if not is_grip_or_state:
+            continue
+        is_hold_true = bool(_HOLD_TRUE_RE.search(line))
+        is_hold_clear = (not is_hold_true) and bool(_HOLD_CLEAR_RE.search(line))
+        if not dual_arm:
+            if is_hold_true:
+                hold_l = 1
+            elif is_hold_clear:
+                hold_l = 0
+            continue
+        mentions_left = bool(re.search(r"\bleft\b", low))
+        mentions_right = bool(re.search(r"\bright\b", low))
+        if mentions_left and not mentions_right:
+            if is_hold_true:
+                hold_l = 1
+            elif is_hold_clear:
+                hold_l = 0
+        elif mentions_right and not mentions_left:
+            if is_hold_true:
+                hold_r = 1
+            elif is_hold_clear:
+                hold_r = 0
+        elif mentions_left and mentions_right:
+            # Split per-arm clauses if both appear on one state line
+            for part in re.split(r"[;|]", line):
+                pl = part.lower()
+                if "left" in pl:
+                    if _HOLD_TRUE_RE.search(part):
+                        hold_l = 1
+                    elif _HOLD_CLEAR_RE.search(part):
+                        hold_l = 0
+                if "right" in pl:
+                    if _HOLD_TRUE_RE.search(part):
+                        hold_r = 1
+                    elif _HOLD_CLEAR_RE.search(part):
+                        hold_r = 0
+        else:
+            if "dropped" in low:
+                hold_l, hold_r = 0, 0
+    return hold_l, hold_r
+
+
 def build_causal_state_header(
     *,
     turn_idx: int,
     prev_tool_output: str,
     prims: Sequence[str],
+    dual_arm: bool = False,
+    hold_l: int = 0,
+    hold_r: int = 0,
 ) -> str:
     """Build a strictly causal compact `<state>` header with zero future leakage.
 
-    Derived ONLY from turn_idx, prior tool execution feedback, and current turn's action class.
+    Derived ONLY from turn_idx, cumulative causal holding state, prior tool execution feedback,
+    and current turn's action class.
     """
     had_err = is_tool_error_output(prev_tool_output)
     ok_flag = 0 if had_err else 1
-    holding = 1 if ("holding=True" in prev_tool_output or "holding: True" in prev_tool_output) else 0
+    any_holding = bool(hold_l or hold_r)
+    hold_str = f"{hold_l},{hold_r}" if dual_arm else f"{hold_l}"
     prim_set = set(prims)
     if had_err:
         phase = "recover"
@@ -941,7 +1029,7 @@ def build_causal_state_header(
         phase = "done"
         budget = "fast"
     elif "grip" in prim_set:
-        phase = "grasp" if not holding else "release"
+        phase = "grasp" if not any_holding else "release"
         budget = "fast"
     elif "goto" in prim_set or "both" in prim_set or "home" in prim_set or "drive" in prim_set:
         phase = "move"
@@ -955,7 +1043,7 @@ def build_causal_state_header(
     else:
         phase = "inspect"
         budget = "fast"
-    return f"<state>t={turn_idx}; phase={phase}; hold={holding}; ok={ok_flag}; budget={budget}</state>"
+    return f"<state>t={turn_idx}; phase={phase}; hold={hold_str}; ok={ok_flag}; budget={budget}</state>"
 
 
 def _extract_assistant_code(msg: Mapping[str, Any]) -> tuple[str | None, bool, str]:
@@ -1026,7 +1114,9 @@ def convert_record(
 
     new_msgs: list[dict[str, Any]] = []
     last_tool_out = ""
+    hold_l, hold_r = 0, 0
     a_turn = 0
+    hold_nonzero_turns = 0
     prims_all: list[str] = []
     py_chars_total = 0
     wire_tool_chars_total = 0
@@ -1053,6 +1143,7 @@ def convert_record(
                 last_tool_out = "\n".join(txt_parts)
             else:
                 last_tool_out = str(t_content or "")
+            hold_l, hold_r = update_causal_holding_state(hold_l, hold_r, last_tool_out, dual_arm=dual_arm)
             # Resolve strictly causal variable bindings from this tool output for subsequent turns.
             obs = _parse_causal_tool_output(last_tool_out)
             if obs["things"]:
@@ -1120,7 +1211,12 @@ def convert_record(
                     turn_idx=a_turn,
                     prev_tool_output=last_tool_out,
                     prims=cur_prims,
+                    dual_arm=dual_arm,
+                    hold_l=hold_l,
+                    hold_r=hold_r,
                 )
+                if hold_l or hold_r:
+                    hold_nonzero_turns += 1
                 out_content = f"{hdr}\n{fc_text}"
             else:
                 out_content = fc_text
@@ -1141,10 +1237,11 @@ def convert_record(
         "messages": new_msgs,
         "meta": {
             **meta,
-            "protocol": "flashcua_rua_v1",
+            "protocol": "flashcua_rua_v3",
             "dual_arm": dual_arm,
             "include_state_header": include_state_header,
             "assistant_turns": a_turn,
+            "hold_nonzero_turns": hold_nonzero_turns,
             "py_chars": py_chars_total,
             "wire_tool_chars": wire_tool_chars_total,
             "fc_action_chars": fc_action_chars_total,
@@ -1154,6 +1251,8 @@ def convert_record(
     return out_rec, "ok", {
         "bench": bench,
         "prims": prims_all,
+        "assistant_turns": a_turn,
+        "hold_nonzero_turns": hold_nonzero_turns,
         "py_chars": py_chars_total,
         "wire_tool_chars": wire_tool_chars_total,
         "fc_action_chars": fc_action_chars_total,
@@ -1186,6 +1285,13 @@ def process_split(
     wire_tool_chars = 0
     fc_action_chars = 0
     fc_chars = 0
+    assistant_turns_total = 0
+    hold_nonzero_turns_total = 0
+    sys_legacy_robot_hits = 0
+    sys_python_hits = 0
+    sys_grip_open_hits = 0
+    asst_grip_str_hits = 0
+    _grip_str_re = re.compile(r"grip\s*=\s*['\"](?:open|close)['\"]", re.IGNORECASE)
 
     dst_path.parent.mkdir(parents=True, exist_ok=True)
     with dst_path.open("w", encoding="utf-8") as fout:
@@ -1206,10 +1312,23 @@ def process_split(
                     )
                     reasons[reason] += 1
                     if out_rec is not None:
+                        # Cleanliness audit on every emitted v3 record
+                        sys_c = str(out_rec["messages"][0].get("content") or "") if out_rec["messages"] and out_rec["messages"][0].get("role") == "system" else ""
+                        if re.search(r"\brobot\.[a-zA-Z_]", sys_c):
+                            sys_legacy_robot_hits += 1
+                        if re.search(r"\bpython\b", sys_c, re.IGNORECASE):
+                            sys_python_hits += 1
+                        if "grip!open" in sys_c or "grip!arm,open" in sys_c:
+                            sys_grip_open_hits += 1
+                        for m in out_rec["messages"]:
+                            if m.get("role") == "assistant" and _grip_str_re.search(str(m.get("content") or "")):
+                                asst_grip_str_hits += 1
                         fout.write(json.dumps(out_rec, ensure_ascii=False) + "\n")
                         total_ok += 1
                         benches[stats["bench"]] += 1
                         prims.update(stats["prims"])
+                        assistant_turns_total += stats["assistant_turns"]
+                        hold_nonzero_turns_total += stats["hold_nonzero_turns"]
                         py_chars += stats["py_chars"]
                         wire_tool_chars += stats["wire_tool_chars"]
                         fc_action_chars += stats["fc_action_chars"]
@@ -1221,6 +1340,15 @@ def process_split(
         "total_in": total_in,
         "total_ok": total_ok,
         "conversion_rate": round(total_ok / max(1, total_in), 4),
+        "assistant_turns_total": assistant_turns_total,
+        "hold_nonzero_turns_total": hold_nonzero_turns_total,
+        "hold_nonzero_frac": round(hold_nonzero_turns_total / max(1, assistant_turns_total), 4),
+        "cleanliness_audit": {
+            "sys_legacy_robot_hits": sys_legacy_robot_hits,
+            "sys_python_hits": sys_python_hits,
+            "sys_grip_open_hits": sys_grip_open_hits,
+            "asst_grip_str_hits": asst_grip_str_hits,
+        },
         "py_chars_total": py_chars,
         "wire_tool_chars_total": wire_tool_chars,
         "fc_action_chars_total": fc_action_chars,
@@ -1272,7 +1400,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     manifest = {
         "created_at": datetime.now(timezone.utc).isoformat(),
-        "protocol": "flashcua_rua_v1",
+        "protocol": "flashcua_rua_v3",
         "include_state_header": include_state,
         "allowed_benchmarks": sorted(allowed_benches) if allowed_benches else None,
         "train": train_stats,

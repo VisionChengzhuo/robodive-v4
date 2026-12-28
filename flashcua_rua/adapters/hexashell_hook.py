@@ -51,6 +51,7 @@ from ..motion_transport import (
     estimate_visual_tokens,
 )
 from concurrent.futures import Future, ThreadPoolExecutor
+from ..duplex_runtime import DuplexTelemetry, TailPrefillOverlap
 from ..stream_pipeline import CumulativeRILCompiler, StreamPipeline, StreamTurnResult
 from ..vision_cache import AsyncVisionWarmupManager, PreEncodeCache, compute_frame_hash
 
@@ -207,6 +208,7 @@ class EpisodeTelemetry:
     compaction_bytes_saved_est: int = 0
     vision_cache_stats: dict[str, Any] = field(default_factory=dict)
     vision_warmup_stats: dict[str, Any] = field(default_factory=dict)
+    duplex_stats: dict[str, Any] = field(default_factory=dict)
     cached_tokens_total: int = 0
     prompt_tokens_total: int = 0
     completion_tokens_total: int = 0
@@ -290,6 +292,7 @@ class EpisodeTelemetry:
             "adaptive_escalations": self.adaptive_escalations,
             "vision_cache": dict(self.vision_cache_stats),
             "vision_warmup": dict(self.vision_warmup_stats),
+            "duplex": dict(self.duplex_stats),
             "stage_timings_s": {
                 "sim_dispatch_s": round(sum(self.sim_dispatch_s), 4),
                 "sam3_s": round(sum(self.sam3_s), 4),
@@ -348,6 +351,8 @@ class _EpisodeRuntimeState:
     session_hooked: bool = False
     frames_hooked: bool = False
     conv_hooked: bool = False
+    duplex_telemetry: DuplexTelemetry = field(default_factory=DuplexTelemetry)
+    motion_dur_ema_s: float = 0.0
     preencode_executor: ThreadPoolExecutor | None = None
     pending_preencode_futures: list[Future[Any]] = field(default_factory=list)
     warmup_manager: AsyncVisionWarmupManager | None = None
@@ -698,9 +703,62 @@ class FlashCUAHexaShellAdapter:
             is_motion = name in _MOTION_DISPATCH_OPS
             tcp_before = _extract_tcp_pose(session) if is_motion else (None, None)
 
+            # Stage-1 FlashCUA Duplex Overlap: while robot motion executes, asynchronously
+            # warm up the vLLM KV prefix cache on the current conversation prefix without
+            # racing the single-threaded simulator RPC socket.
+            tail_timer: threading.Timer | None = None
+            motion_done = threading.Event()
+            if (
+                is_motion
+                and getattr(state.cfg, "duplex_tail_prefill", False)
+                and getattr(ep, "conv", None) is not None
+                and state.warmup_manager is not None
+            ):
+                tail_delay = (
+                    max(0.05, min(0.75 * state.motion_dur_ema_s, 1.2))
+                    if state.motion_dur_ema_s > 0.08
+                    else 0.15
+                )
+
+                def _fire_motion_overlap() -> None:
+                    if motion_done.is_set():
+                        return
+                    try:
+                        snap_msgs = copy.deepcopy(list(ep.conv.messages))
+                    except Exception:
+                        return
+                    if not snap_msgs:
+                        return
+                    overlap = TailPrefillOverlap(
+                        capture_fn=lambda: snap_msgs,
+                        prefill_fn=lambda msgs: adapter._schedule_idle_prefix_warmup(
+                            ep,
+                            state,
+                            msgs,
+                            next_turn=max(int(getattr(ep, "turns", 0)), int(getattr(state, "current_turn", 0))) + 1,
+                        ),
+                        telemetry=state.duplex_telemetry,
+                    )
+                    overlap.trigger_async()
+
+                tail_timer = threading.Timer(tail_delay, _fire_motion_overlap)
+                tail_timer.daemon = True
+                tail_timer.start()
+
             t_disp0 = time.perf_counter()
-            res = orig_dispatch(name, args, kwargs)
+            try:
+                res = orig_dispatch(name, args, kwargs)
+            finally:
+                motion_done.set()
+                if tail_timer is not None:
+                    tail_timer.cancel()
             t_disp = max(0.0, time.perf_counter() - t_disp0)
+            if is_motion:
+                state.motion_dur_ema_s = (
+                    t_disp if state.motion_dur_ema_s <= 0.0 else (0.7 * state.motion_dur_ema_s + 0.3 * t_disp)
+                )
+                state.duplex_telemetry.exec_wall_s += t_disp
+                state.telemetry.duplex_stats = state.duplex_telemetry.to_dict()
             if name in ("find", "measure", "to_world"):
                 state.telemetry.sam3_s.append(t_disp)
             else:
@@ -3664,12 +3722,12 @@ def _is_pure_safe_expr(node: ast.AST) -> bool:
 
 
 _ALLOWED_COMPILED_ROBOT_METHODS = frozenset({
-    "find", "move", "goto", "grip", "gripper", "both", "look", "to_world", "measure", "wait", "state",
+    "find", "move", "goto", "grip", "gripper", "both", "look", "to_world", "measure", "wait", "state", "home", "drive", "arc",
 })
 
 
 _ALLOWED_COMPILED_BUILTINS = frozenset({
-    "RuntimeError", "__flashcua_finish__", "bool", "dict", "float", "getattr", "hasattr", "int", "isinstance", "len", "list", "str", "tuple",
+    "RuntimeError", "__flashcua_finish__", "bool", "dict", "float", "getattr", "hasattr", "int", "isinstance", "len", "list", "print", "str", "tuple",
 })
 
 
@@ -3853,10 +3911,11 @@ def _make_episode_perception_fn(ep: Any, state: _EpisodeRuntimeState) -> Callabl
             raise ValueError(f"Disallowed perception operation: {op_name!r}")
         kernel = getattr(ep, "kernel", None)
         kernel_ns = _find_kernel_ns(kernel)
+        is_hexashell_kernel = type(kernel).__module__.startswith("hexashell") if kernel is not None else False
         if (
             compiled
             and kernel is not None
-            and kernel_ns is not None
+            and (kernel_ns is not None or is_hexashell_kernel)
             and callable(getattr(kernel, "run", None))
             and _is_compiled_ril_only_ast(compiled)
         ):
@@ -3873,7 +3932,11 @@ def _make_episode_perception_fn(ep: Any, state: _EpisodeRuntimeState) -> Callabl
             k_out = str(getattr(kres, "output", "") or "")
             k_err = getattr(kres, "error", None)
             k_ok = not bool(k_err) and not bool(getattr(kres, "stopped", False)) and not bool(getattr(kres, "restarted", False))
-            k_val = kernel_ns.get(target_var) if (target_var and target_var in kernel_ns) else None
+            k_val = (
+                kernel_ns.get(target_var)
+                if (kernel_ns is not None and target_var and target_var in kernel_ns)
+                else None
+            )
             return {
                 "ok": k_ok,
                 "output": k_out,
@@ -3906,25 +3969,6 @@ def _make_episode_perception_fn(ep: Any, state: _EpisodeRuntimeState) -> Callabl
             state.telemetry.sam3_s.append(t_p)
         else:
             state.telemetry.sim_dispatch_s.append(t_p)
-        if target_var and isinstance(target_var, str) and target_var.isidentifier():
-            if kernel_ns is not None:
-                kernel_ns[target_var] = res
-            elif kernel is not None and callable(getattr(kernel, "run", None)):
-                bind_map = _to_jsonable_map(res)
-                if bind_map is not None:
-                    try:
-                        encoded = json.dumps(bind_map)
-                        kernel.run(
-                            f"{target_var} = __import__('types').SimpleNamespace(**__import__('json').loads({encoded!r}))"
-                        )
-                    except Exception:
-                        pass
-                else:
-                    try:
-                        encoded_val = json.dumps(res)
-                        kernel.run(f"{target_var} = __import__('json').loads({encoded_val!r})")
-                    except Exception:
-                        pass
         if isinstance(res, Mapping):
             err = res.get("error")
             ok = bool(res.get("ok", err is None))
@@ -3936,6 +3980,36 @@ def _make_episode_perception_fn(ep: Any, state: _EpisodeRuntimeState) -> Callabl
             out_attr = getattr(res, "output", None)
             out_text = str(out_attr) if out_attr is not None else str(res)
             val = res
+        if target_var and isinstance(target_var, str) and target_var.isidentifier():
+            if kernel_ns is not None:
+                kernel_ns[target_var] = res
+            elif kernel is not None and callable(getattr(kernel, "run", None)):
+                bind_map = _to_jsonable_map(res)
+                bound_ok = False
+                if bind_map is not None:
+                    try:
+                        encoded = json.dumps(bind_map)
+                        kernel.run(
+                            f"{target_var} = __import__('types').SimpleNamespace(**__import__('json').loads({encoded!r}))"
+                        )
+                        bound_ok = True
+                    except Exception:
+                        pass
+                if not bound_ok:
+                    try:
+                        encoded_val = json.dumps(res)
+                        kernel.run(f"{target_var} = __import__('json').loads({encoded_val!r})")
+                        bound_ok = True
+                    except Exception:
+                        pass
+                if not bound_ok:
+                    try:
+                        fallback_enc = json.dumps({"ok": bool(ok), "output": out_text[:4000]})
+                        kernel.run(
+                            f"{target_var} = __import__('types').SimpleNamespace(**__import__('json').loads({fallback_enc!r}))"
+                        )
+                    except Exception:
+                        pass
         return {
             "ok": ok,
             "output": out_text,
