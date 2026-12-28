@@ -50,6 +50,7 @@ THINKING_MODE=""
 HISTORY_REASONING=""
 COMPACT_PROMPT=""
 RAW_FLASHCUA_NO_TOOLS=""
+DUPLEX_TAIL_PREFILL=""
 VLLM_EXTRA_ARGS=""
 JPEG_QUALITY="0"
 MAX_TOKENS="0"
@@ -139,6 +140,8 @@ while [[ $# -gt 0 ]]; do
     --no-compact-prompt) COMPACT_PROMPT="false"; shift ;;
     --raw-flashcua-no-tools) RAW_FLASHCUA_NO_TOOLS="true"; shift ;;
     --no-raw-flashcua-no-tools) RAW_FLASHCUA_NO_TOOLS="false"; shift ;;
+    --duplex-tail-prefill) DUPLEX_TAIL_PREFILL="true"; shift ;;
+    --no-duplex-tail-prefill) DUPLEX_TAIL_PREFILL="false"; shift ;;
     --vllm-extra-args) VLLM_EXTRA_ARGS="$2"; shift 2 ;;
     --jpeg-quality) JPEG_QUALITY="$2"; shift 2 ;;
     --max-tokens) MAX_TOKENS="$2"; shift 2 ;;
@@ -315,6 +318,8 @@ EOF
   [[ "${COMPACT_PROMPT}" == "false" ]] && REMOTE_CMD+=(--no-compact-prompt)
   [[ "${RAW_FLASHCUA_NO_TOOLS}" == "true" ]] && REMOTE_CMD+=(--raw-flashcua-no-tools)
   [[ "${RAW_FLASHCUA_NO_TOOLS}" == "false" ]] && REMOTE_CMD+=(--no-raw-flashcua-no-tools)
+  [[ "${DUPLEX_TAIL_PREFILL}" == "true" ]] && REMOTE_CMD+=(--duplex-tail-prefill)
+  [[ "${DUPLEX_TAIL_PREFILL}" == "false" ]] && REMOTE_CMD+=(--no-duplex-tail-prefill)
   [[ -n "${VLLM_EXTRA_ARGS}" ]] && REMOTE_CMD+=(--vllm-extra-args "${VLLM_EXTRA_ARGS}")
   [[ "${JPEG_QUALITY}" -gt 0 ]] && REMOTE_CMD+=(--jpeg-quality "${JPEG_QUALITY}")
   [[ "${MAX_TOKENS}" -gt 0 ]] && REMOTE_CMD+=(--max-tokens "${MAX_TOKENS}")
@@ -798,6 +803,8 @@ fi
 [[ "${COMPACT_PROMPT}" == "false" ]] && EVAL_ARGS+=(--no-compact-prompt)
 [[ "${RAW_FLASHCUA_NO_TOOLS}" == "true" ]] && EVAL_ARGS+=(--raw-flashcua-no-tools)
 [[ "${RAW_FLASHCUA_NO_TOOLS}" == "false" ]] && EVAL_ARGS+=(--no-raw-flashcua-no-tools)
+[[ "${DUPLEX_TAIL_PREFILL}" == "true" ]] && EVAL_ARGS+=(--duplex-tail-prefill)
+[[ "${DUPLEX_TAIL_PREFILL}" == "false" ]] && EVAL_ARGS+=(--no-duplex-tail-prefill)
 [[ "${JPEG_QUALITY}" -gt 0 ]] && EVAL_ARGS+=(--jpeg-quality "${JPEG_QUALITY}")
 [[ "${MAX_TOKENS}" -gt 0 ]] && EVAL_ARGS+=(--max-tokens "${MAX_TOKENS}")
 [[ "${IMAGES_MAX}" -gt 0 ]] && EVAL_ARGS+=(--images-max "${IMAGES_MAX}")

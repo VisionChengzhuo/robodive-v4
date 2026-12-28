@@ -2676,6 +2676,8 @@ def build_harness_config_from_args(args: argparse.Namespace) -> HarnessConfig:
         overrides["compact_prompt"] = bool(args.compact_prompt)
     if getattr(args, "raw_flashcua_no_tools", None) is not None:
         overrides["raw_flashcua_no_tools"] = bool(args.raw_flashcua_no_tools)
+    if getattr(args, "duplex_tail_prefill", None) is not None:
+        overrides["duplex_tail_prefill"] = bool(args.duplex_tail_prefill)
     if getattr(args, "jpeg_quality", 0) > 0:
         overrides["jpeg_quality"] = int(args.jpeg_quality)
     if getattr(args, "max_tokens", 0) > 0:
@@ -4316,6 +4318,8 @@ def _build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--no-compact-prompt", dest="compact_prompt", action="store_false")
     ap.add_argument("--raw-flashcua-no-tools", dest="raw_flashcua_no_tools", action="store_true", default=None)
     ap.add_argument("--no-raw-flashcua-no-tools", dest="raw_flashcua_no_tools", action="store_false")
+    ap.add_argument("--duplex-tail-prefill", dest="duplex_tail_prefill", action="store_true", default=None)
+    ap.add_argument("--no-duplex-tail-prefill", dest="duplex_tail_prefill", action="store_false")
     ap.add_argument("--jpeg-quality", type=int, default=0)
     ap.add_argument("--max-tokens", type=int, default=0)
     ap.add_argument("--images-max", type=int, default=0)
