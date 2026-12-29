@@ -226,6 +226,21 @@ Evaluated on the full stratified 96-episode benchmark (`liberopro2_official_96ep
 
 Machine-verified summaries: [`results/v4/5kpro_v3_lora16_lp2_96_ctrl_summary.json`](../results/v4/5kpro_v3_lora16_lp2_96_ctrl_summary.json), [`results/v4/5kpro_v3_lora16_lp2_96_phaseA_summary.json`](../results/v4/5kpro_v3_lora16_lp2_96_phaseA_summary.json), [`results/v4/5kpro_v3_lora16_lp2_96_guard_router_summary.json`](../results/v4/5kpro_v3_lora16_lp2_96_guard_router_summary.json), [`results/v4/5kpro_v3_reflect_lora16_lp2_96_guard_router_summary.json`](../results/v4/5kpro_v3_reflect_lora16_lp2_96_guard_router_summary.json).
 
+### 5.2 Full Official `LIBERO-Pro2` `n=339` Benchmark (`100%` Coverage, `Phase A Pure`, KML `5kpro`)
+
+Scaled the winning **Phase A Pure** configuration (`v3 LoRA16+MTP`, `CodeAsGuard + TriSpeedRouter`, `6×TP1 bf16_mtp`, `workers=6`, no premature lookahead/duplex) to **all `339` official held-out configurations** (`liberopro2_official_339ep.json`):
+
+| Metric (`liberopro2_official_339ep.json`, Full Official Held-Out) | **Phase A Pure (`v3 LoRA16+MTP`, `5kpro 6×TP1`)** |
+|---|---:|
+| Coverage | **`339 / 339` (`100.0%`, `0` corrupt / `0` missing)** |
+| **Overall Success Rate** | **`21.24% (72 / 339)`** |
+| **Per-Suite SR** | `libero_object 46.5% (40/86)` \| `libero_goal 22.4% (19/85)` \| `libero_10 10.7% (9/84)` \| `libero_spatial 4.8% (4/84)` |
+| **Mean / Median / Success Wall (s)** | `80.94 s` / `60.10 s` / **`37.86 s` (`6.33×` vs `239.5 s` pre-SFT)** |
+| **Mean TTFT / Decode (s)** | `0.950 s` / `61.29 s` (`11.59` turns/ep, `1,214.7` comp tok/ep) |
+| **Verified `bf16_mtp` Accept Length** | **`2.878`** (`n=2,724` live vLLM engine samples, min `1.000`, max `4.000`) |
+
+Machine-verified summary: [`results/v4/5kpro_v3_lora16_lp2_339_phaseA_summary.json`](../results/v4/5kpro_v3_lora16_lp2_339_phaseA_summary.json).
+
 ### 5.2 Fixing the `58.3%–82.4%` Filter Drop Bias (`v4-hybrid` Lossless Two-Tier Protocol) & Stage-2 `<reflect>` Builder
 
 - **Root Cause Identified**: Pure narrow DSL decompilation in `v3` dropped `58.3%` of `Fast-RUA-SFT-Action` (`19,771` records) and up to `82.4%` of complex multi-step RoboDojo trajectories — selectively discarding branching (`if/else`), spatial coordinate math, and `try/except` failure-recovery episodes.
