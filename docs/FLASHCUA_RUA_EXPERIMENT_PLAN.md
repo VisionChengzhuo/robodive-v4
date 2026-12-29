@@ -1,109 +1,94 @@
-# FlashCUA-RUA 实时双工加速实验开展计划
+# Fast-Reflection RUA（RoboDive v4）：算法训练与低延迟系统演进规划
 
-> **文档版本**：v3.0（2026-12-28 16:35 CST，代码基线 `robodive-v4` `main` @ `18336a4`）  
-> **底座模型**：`Qwen3.8-27B`（冻结原生词表，零新 Token，保留原生 `qwen3_5_mtp` 无损投机解码）  
-> **评测基准**：`LIBERO-Pro2`（单臂，96 局分层集 / 339 局全量集）与 `RoboDojo`（双臂，`official80-34`）
-
----
-
-## 摘要
-
-**FlashCUA-RUA** 面向具身智能机器人操作代理（Robot-Use Agent, RUA），在**完全保留底座模型原有文本词表、不引入外部异步判别模型（如 CAG / Decision2 / Best-of-K）**的前提下，检验两条协同加速路线能否在 `LIBERO-Pro2` 与 `RoboDojo` 上实现 **≥4× 端到端墙钟加速且成功率不掉点（并力争显著提点）**：
-
-1. **极简动作协议 + 洁净仿真验证 SFT（压缩 S2 输出长度 `90%`）**：借鉴 FlashCUA 的无包裹动作语法，用词表内已有符号 `«...»`、`!`（调用）、`>`（串行链）、`|`（双臂并行）替代冗长的 JSON/XML `python(code)` 工具调用与 `<think>` 长思考，配合因果状态头 `<state>t=N; phase=...; hold=0|1 (or L,R); ok=0|1; budget=...</state>` 与原生 `bf16_mtp`（`k=3`）投机解码。
-2. **三阶段真双工执行运行时（消除 S2–S1 串行气泡）**：保留文本词表，依次吸收 **FlashCUA**（机械臂运动尾段异步抓取帧 + ViT/KV Prefill 重叠）、**FastVLA**（宏块异步环形执行队列，零块间气泡）与 **Ora-Omni**（运动中观测 Tick 与 `«cont!»` / `«abort! > ...»` / `«sync!»` 抢占/稳态屏障原语）。
-
-截至 **2026-12-28 16:35 CST**，已完成纯 Harness 消融（Wave 1–5）、`v2` 全参/LoRA 探路验证（银河 `4×H200` `LIBERO-Pro2 n=24` 已实测 **`SR 29.2%`、`+12.5 pp`**、**成功局 `45.3 s`（`5.29×` 加速）**、单轮输出 **`68.2 tok`（`-90.8%`）**），完成针对审计 3 大数据缺陷的 **`v3` 全量清洗 + 真实 MuJoCo 仿真回放验收（10/10 局、101/101 轮、0 报错）**，并已双集群拉起洁净 `v3` 全参（银河 `2×4` H200）与 `v3` LoRA+MTP（KML `5kpro` 8 卡）训练。
+> **文档版本**：v4.0（2026-12-29 CST，代码基线 `robodive-v4` `main`）  
+> **定位**：High-Level 算法与系统演进总纲（所有阶段性数值门槛均按实测仿真结果动态校准，不机械套用）  
+> **统一底座**：`Qwen3.8-27B`（冻结原生词表，零新 Token，保留原生 `qwen3_5_mtp` `k=3` 无损投机解码）  
+> **核心目标**：**Think Less, Reflect Better + 分阶段低延迟 Harness** — 在更短端到端任务完成时间内实现稳健决策与实时纠偏，彻底解耦“提速”与“提分”的工程冲突。
 
 ---
 
-## 一、总体排期与算力预算
+## 总体路线速览
 
-### （一）资源边界与硬性约束
-- **可用集群**：仅使用 **银河 H200**（workspace `696563`，严格硬上限 **≤16 张并发卡**，经 `yinhe_dlc_submit.py` 强门控）与 **KML `5kpro`**（单机 `8× RTX PRO 5000 72GB`）。**严禁使用任何 A800 算力**。
-- **平台守护与存储红线**：KML `5kpro` 须实时满足 GPU 峰值 ≥90%（空载 100% 占卡）、显存 ≥20%、CPU >10%、内存与 `/dev/shm` 各 ≥2% 且 <85%（95% 强杀），严禁改动 `5kpro-{res,guard,cpu}-500065364`；`/dev/shm` 上限保守按 `8 GB` 计且禁放数据/模型/缓存（运行时通过 RO `/dev/shm` + `libflashcua_sem_var.so` 零写入隔离）；大产物仅落 `/ytech_m2v8_hdd/tcz/` 或 `/mnt/project/humanoid-vla/tcz/`（严禁写满 `/ytech_m2v5_hdd`）。
-
-### （二）分阶段排期与卡时账本
-
-**表 1　FlashCUA-RUA 分阶段实验排期（窗口按 2026-12-28 起算；卡时 = 分配卡数 × 墙钟）。**
-
-| 阶段 | 状态 | 集群与算力 | 预计墙钟 / 卡时 | 本阶段核心产出与进入下一阶段放行规则 |
-|---|---|---|---|---|
-| **P0：Harness 校准与 `v2` 探路** | **已完成** | H200 4–8 卡 + 5kpro 8 卡 | 已完成 | 完成 `v2` 全参 (`eval_loss=0.2111`) 与 LoRA (`0.2687`)；`4×H200` `LP2 n=24` 实测 `45.3s` 成功局 (`5.29×`)；暴露并修复 3 类数据缺陷、`_fc_tmp_1` 崩溃、pre-setup `dispatch` 挂钩顺序、`soft_guards` 与双臂相机序列。 |
-| **P1：`v3` 洁净数据与真仿真校验** | **已完成** | `dsw-8gpu` CPU + `5kpro` 1 卡 SAM3/MuJoCo | 已完成（~1 h） | 交付 `flashcua_sft_data_v3`（`14,161` train / `142` val，4 基准覆盖）；静态审计 4 项清零（`hold!=0` 达 `23.03%`）；真实 `LiberoPro2Session` 回放 **10/10 局 / 101/101 轮 0 报错**且验证物理 `(holding)`。 |
-| **P2：`v3` 一阶段 SFT 训练（双路并行）** | **进行中** | 银河 `2×4` H200（8 卡，全参+25% VQA）<br>KML `5kpro`（8 卡，BF16 LoRA `r=16`） | H200：`~7.7 h`（62 卡时，预计 23:15 CST）<br>5kpro：`~4.5 h`（36 卡时，预计 20:15 CST） | H200 交付 `checkpoint-148 (0.5 ep)` 与 `checkpoint-296 (1.0 ep)` + MTP 软链嫁接；5kpro 交付 `checkpoint-80/160` + `merged_hf_mtp`。放行门槛：`val eval_loss <= 0.22`（全参）/ `<= 0.25`（LoRA），零 OOM/NaN。 |
-| **P3：`v3` + 修复版真双工主表与消融评测** | 待启动（P2 落盘即切） | 银河 H200 `4–8` 卡 + KML `5kpro` `8` 卡 | `~4–6 h`（48–64 卡时） | 在冻结 `LIBERO-Pro2 96ep`（及 `339ep`）与 `RoboDojo official80-34` 上跑齐配对主表（`Base` vs `v2` vs `v3` vs `v3 + Stage-1 Duplex`），拆分 MTP、极简协议、`soft_guards` 与 `TailPrefillOverlap` 各自收益。 |
-| **P4：真双工 Stage-2/3 闭环与二阶段数据/SFT** | 规划中（P3 达标后） | 银河 H200 `8` 卡 + KML `5kpro` `8` 卡 | `~12 h`（128 卡时） | 合成带运动中观测 Tick 的双工训练数据（`«cont!»` / `«abort! > ...»` / `«sync!»` 样本，真仿真回放校验），接入 `DuplexChunkExecutor` 实测异步宏块零气泡执行与中段纠偏抢占，视收益决定是否接入轻量 RL/DPO 收敛长程恢复。 |
+```text
+Phase A 低延迟稳定基座（无损 v4-hybrid 协议 + 宏动作 + 只读 SSE 流式 + 原生 MTP + 确定性异常门控）
+  └─ Stage 1：无损紧凑格式与多平台具身能力 SFT（先跨过静态 SR 门禁，实测校准确切数据量与 Epoch）
+       └─ Stage 2：近 On-Policy 失败恢复与短反思 SFT（纯仿真受控扰动 + Guided Student DAgger + -100 失败前缀 Mask）
+            └─ Stage 3：在线有效反思 GRPO（结果门控 + 反思上限去重 + 长度软惩罚）
+                 └─ 静态 SR 跨过能力门槛（参考 ~40%，按实测校准）后解锁 Phase B（前置条件门控异步队列）
+                      └─ 高动态场景按需解锁 Phase C（底层微动作流物理硬中断抢占）
+```
 
 ---
 
-## 二、核心方法与数据/双工设计
+## 一、核心诊断与已验证实证基线（2026-12-29 盘上核验）
 
-### （一）极简文本动作协议（`flashcua_rua_v3`，零新词表）
-- **输出结构**：每轮固定 `1` 行因果状态头 + `1` 段原生 `«...»` 动作块（`tools=[]`，无 JSON/XML/Python 代码块包裹）：
-  ```text
-  <state>t=2; phase=grasp; hold=0; ok=1; budget=fast</state>
-  «goto!0.427,0.068,0.073,pitch=90,yaw=0 > grip!0 > goto!0.427,0.068,0.27 > look!'all',tile=True»
-  ```
-- **统一规范**：单臂 `hold=0|1`、双臂 `hold=L,R`（严格基于观测 `(holding)` / `closed on something` / `opened` 因果维护）；夹爪参数全链路统一 `0`（闭合）/`1`（张开）或 `0..1` 浮点；System Prompt 彻底清除 `robot.<method>`、`Python` 与 `grip!open` 残留。
-- **容错执行对齐（`soft_guards=True`）**：对齐原生 HexaShell 教师轨迹执行语义，避免因未被引用的 `find!` 返回空或接触物体时 `goto!` 差十余毫米返回 `ok=False` 而中断后续 `grip!0` 与 `look!`；双臂 `measure!'label'` 默认相机序列修正为 `head -> left_wrist -> right_wrist`。
-
-### （二）三阶段真双工执行架构（保留原文本词表）
-| 双工阶段 | 借鉴来源 | 实现模块与机制 | 消除的瓶颈 | 当前状态 |
-|---|---|---|---|---|
-| **Stage 1：运动尾段异步抓取 + KV/ViT Prefill 重叠** | FlashCUA | `TailPrefillOverlap` + `AsyncVisionWarmupManager` + pre-setup `wrapped_dispatch` | 将下一轮 KV Prefill / 视觉编码叠在机械臂 `goto!/arc!/both` 运动窗口内 | **已实现、已修复挂钩顺序、已单测通过，P3 实测增益** |
-| **Stage 2：宏块异步环形执行队列** | FastVLA | `DuplexChunkExecutor`（解耦 S2 生成与 `«a1 > a2 > a3»` 连续执行） | 消除动作块切换时的串行等待气泡（S2 提前预取下一宏块） | **核心队列与抢占逻辑已单测通过，P4 接入仿真长程主循环** |
-| **Stage 3：运动中观测 Tick 与原语级抢占** | Ora-Omni | `«cont!»`（续行不打断）、`«abort! > ...»`（清空余队立即重规划）、`«sync!»`（精细抓取稳态屏障） | 动态扰动 / 滑动偏移场景下无需等整块执行完即可毫秒级纠偏 | **DSL 编译与状态机已就绪，P4 补齐双工 Tick 数据并训测** |
-
-### （三）`v3` 训练数据配方（经静态 + 真实仿真双重验收）
-- **主动作数据（75%）**：`flashcua_sft_data_v3`（来源 `Fast-RUA-SFT-Action`，AST 确定性反编译 + 严格因果坐标解析）
-  - **Train**：`14,161` 条多轮轨迹 / `77,413` 轮助手回复（`LIBERO 5,698` | `RoboCasa 3,236` | `RoboDojo 3,103` | `RoboTwin 2.0 2,124`），非零 `hold` 占 **`23.03%` (`17,832` 轮)**。
-  - **Val**：`142` 条 / `1,159` 轮（`LIBERO 39` | `RoboCasa 62` | `RoboDojo 29` | `RoboTwin 12`），非零 `hold` 占 **`24.25%` (`281` 轮)**。
-- **通用能力防遗忘配比（25%，银河全参）**：`track_c_vqa_cotrain`（`20,381` 条），防止纯极简动作 SFT 损害视觉定位与空间推理能力。
-- **MTP 无损加速嫁接**：训练仅更新主干权重，导出时通过 `graft_mtp_to_full_ckpt.py` / `merge_flashcua_lora_mtp.py` 完整保留原生 `15` 个 `mtp.*` 权重（`849 MB`），直接支持 vLLM `bf16_mtp`（`qwen3_5_mtp`, `k=3`）。
-
----
-
-## 三、主实验与消融评测矩阵
-
-所有对比均在**相同冻结评测集**（`LIBERO-Pro2 96ep` 主集 / `s24` 快检子集；`RoboDojo official80-34` `layout=0, max_turns=80`）和**相同硬件拓扑**（H200 `coloc` 或 `5kpro` `TP1`）下配对执行，同步记录 `SR`、全量/中位/成功局墙钟时间（`wall_s`）、单轮 S2 延迟（`TTFT + decode`）、单轮输出 Token 数（`ctok/t`）、Early Aborts 与双工重叠率（`overlap_ratio`）。
-
-**表 2　核心主表与消融实验矩阵。**
-
-| 编号 | 模型权重 | Serving Profile | 运行时配置 | 验证问题 / 主对比目标 | 状态 |
-|---|---|---|---|---|---|
-| **B0** | `Qwen3.8-27B` Base（未训练） | `bf16_plain` / `bf16_mtp` | `A0_serial`（原生 HexaShell `python()`） | 零样本全串行基线锚点（`239.5 s`, `743 tok/t`, `16.7%` on `s24`） | **已有锚点** |
-| **B1** | `Qwen3.8-27B` Base（未训练） | `bf16_mtp` | `A5 + raw_flashcua_no_tools` | 零样本极简协议基线（验证训练前格式漂移与长思考开销） | **已有锚点** |
-| **E1** | `v2` Full-Param (`ckpt-296-mtp`) | `bf16_mtp` | `A5 + raw + off`（旧严格 guard，无 pre-setup hook） | 首个全参 SFT+MTP 锚点（`s24`: **`29.2%`**, **`63.1 s / 45.3 s`**, `68.2 tok/t`） | **已完成 (`s24`)** |
-| **E2** | `v3` LoRA+MTP (`5kpro`, `ckpt-160`) | `bf16_mtp` | `A5 + raw + off + soft_guards`（无双工） | 检验洁净 `v3` 数据 + `soft_guards` 在轻量 LoRA 上的净增益 | P2 完成后首跑 |
-| **E3** | `v3` Full-Param (`H200`, `ckpt-296-mtp`) | `bf16_mtp` | `A5 + raw + off + soft_guards`（无双工） | **核心主对比 1（`E3 vs E1/B0`）**：洁净 `v3` 全参相对 `v2` 与 `B0` 的成功率与速度跃升 | P2 完成后首跑 |
-| **E4** | `v3` Full-Param (`ckpt-296-mtp`) | `bf16_mtp` | **`E3 + --duplex-tail-prefill`**（Stage-1 真双工） | **核心主对比 2（`E4 vs E3`）**：验证运动尾段异步 KV/ViT Prefill 重叠带来的实测端到端延迟缩减 | P3 配对必跑 |
-| **E5** | `v3` Full-Param (`ckpt-296-mtp`) | `bf16_plain`（关 MTP） | 同 `E4`（关 MTP 消融） | 量化原生 `bf16_mtp` 投机解码在极简短输出下的净加速贡献 | P3 消融 |
-| **E6** | `v3` Full-Param (`ckpt-296-mtp`) | `bf16_mtp` | `E4 + adaptive_turn1`（首轮低思考，后续 `off`） | 检验复杂长程任务（`LIBERO-10` / `RoboDojo`）首轮浅推理是否进一步抬升 SR 而不拖慢速度 | P3 消融 |
-| **E7** | `v3.5` Duplex-Tick SFT（P4） | `bf16_mtp` | **完整 3 阶段真双工（Stage 1+2+3）** | 检验 `DuplexChunkExecutor` + `«cont!»`/`«abort!»`/`«sync!»` 在动态扰动与长程双臂任务上的极限速度与抗扰成功率 | P4 进阶 |
-
----
-
-## 四、量化放行门槛与止损/回退规则
-
-**表 3　各阶段硬性验收门槛（不达标立即定位修复，不盲目放大算力）。**
-
-| 阶段 | 硬性验收指标（Gate） | 未达标处置 / 回退动作 |
+| 里程碑 / 验证项 | 实测结果（全部经磁盘 `summary.json` / 日志核验） | 对后续路线的直接指导 |
 |---|---|---|
-| **P1 数据与真仿真** | 静态审计 `robot.<method>=0`、`Python=0`、`grip!open=0`、`grip='open'=0`、`hold!=0 > 20%`；真实 MuJoCo 回放 `>=10` 局 `DSL/API errors = 0` 且验证物理 `(holding)`。 | **已全部通过（10/10 局、101/101 轮 0 报错）**。 |
-| **P2 `v3` SFT 训练** | H200 全参 `eval_loss <= 0.22`；5kpro LoRA `eval_loss <= 0.25`、`token_acc >= 91%`；训练全程 0 OOM / 0 NaN；5kpro 8 卡利用率 `>=90%`、`/dev/shm < 85%`。 | 若 `0.5 ep` 已过拟合（`1.0 ep` `eval_loss` 回升），优先采用 `0.5 ep` 检查点；若 5kpro 发生异常退出，trap 自动恢复 `reserve` 占卡。 |
-| **P3 主表与双工评测** | ① **速度达标**：H200 `LIBERO-Pro2 96ep` 相对 `B0` 端到端均值加速 **≥4.0×**（目标均值 `<60 s`、成功局 `<40 s`、单轮 S2 `<1.5 s`）；`RoboDojo official80-34` 加速 **≥3.5–4.0×**；<br>② **精度不掉点**：`E4` 在 `LIBERO-Pro2 96ep` 上 `SR >= B0`（目标超过 `27.1%` 外部参考线），`RoboDojo` 上 `SR >= 20.6%`；<br>③ **双工有效**：`E4` 实测 `tail_prefill_completed > 0`、`sim_dispatch_calls > 0` 且 `TTFT`/端到端耗时低于 `E3`。 | 若 `thinking=off` 在复杂双臂/长程套件出现 SR 回落，启用 `E6`（`adaptive_turn1`）；若 `soft_guards` 放行后出现误抓浪费步数，仅对 `grip!0` 后无意义长举升加轻量回退，保留接触 `goto!` 宽容度。 |
-| **P4 3 阶段真双工** | 引入 `«cont!»`/`«abort!»`/`«sync!»` 闭环后，在动态语言/物体扰动子集上 `abort!` 有效纠偏率 >50%，且常规局端到端耗时相对 `E4` 再降 `15%–25%`、SR 不降。 | 若中段 `abort!` 误触发导致震荡，提高抢占置信门槛或仅在 `sync!` 屏障处触发视觉复核，保留 `E4` 作为稳定发布版本。 |
+| **原生 `bf16_mtp (k=3)` 无损投机解码** | Yinhe H200 `64.8 → 164.9 tok/s`（**`2.54×`**，`accept_len = 3.00–3.04`）；KML `5kpro` `1.87×–2.7×`（`accept_len = 2.93–3.73`） | 保留原生 15 个 `mtp.*` 权重（全参 SFT 后通过 `scripts/graft_mtp_to_full_ckpt.py` 嫁接）；每次全参微调后强制实测接受率，若较原生基座掉幅 `> 15%` 则补轻量 MTP 头对齐 |
+| **`v3` 纯窄 DSL 全参 SFT（Yinhe H200 `n=24`）** | `LIBERO-Pro2`: `SR 25.0% (6/24)`，均值 `49.45 s`（`9.62×` vs `A0`），成功局 **`32.22 s` (`7.43×`)**，`81–89 tok/turn`；但 `RoboDojo` 仅 `4.3%` | **根因已定位**：纯窄 DSL 反编译丢弃了 `58.3%` 的 `Fast-RUA` 样本与高达 `82.4%` 的复杂 RoboDojo 样本，恰恰过滤掉了 `if/else` 分支、空间几何计算与 `try/except` 失败恢复轨迹 |
+| **`v4-hybrid` 分层双模协议（零新词表）** | 新增 5 个高频原语（`camera!`, `to_pixel!`, `drive! about=...`, `push_arc!`, `rim_pick!`）+ 无损逃生舱 `«py!\n...\n»`；`Fast-RUA` 留存率 **`41.7% → 99.64%`**（`29,483 / 29,591`），`val` **`100.0%`**；~`77.5%` 极简 `«...»` + ~`22.5%` `«py!...»` | 彻底消除 58.3% 直线动作偏置，同时维持常规回合极简高速输出（`flashcua_rua/action_dsl.py`, `scripts/build_flashcua_sft_data.py`） |
+| **大规模 `LIBERO-Pro2 n=96` 配对 Harness 评测（KML `5kpro`）** | 固定 `v3 LoRA16+MTP` 权重：CTRL **`18.75% (18/96)`** (`33.74 s` succ) → UPGRADED（`Duplex + ASTLookahead + <4 ms CodeAsGuard + TriSpeedBrainRouter`）**`24.21% (23/95)` (`+5.46 pp`)**，`39.06 s` succ (`6.13×`)，`CodeAsGuard 0.004 ms` CPU 中位 | 证明确定性异常门控 + 毫秒级安全守卫有明确正向 SR 收益；同时显示 `medium` 思考升级增加 `+363 tok/ep`，验证了用极简 `<reflect>`（`~25–80 tok`）替代重思考的必要性 |
 
 ---
 
-## 五、当前实测锚点与在跑作业索引（2026-12-28 16:35 CST）
+## 二、系统层演进：Phase A / B / C 严格解耦
 
-- **代码与测试基线**：`https://github.com/VisionChengzhuo/robodive-v4` `main` @ **`18336a4`**（`v4` tag 未改动；核心单测 **185/185 通过**）。
-- **已落盘关键产物**：
-  - `v3` 洁净数据（银河 & KML 双端就绪）：`/mnt/project/humanoid-vla/tcz/flashcua_sft_data_v3/` 与 `/ytech_m2v8_hdd/tcz/flashcua_sft_data_v3/`（`train.jsonl` SHA-256 `83d31c26...`，`val.jsonl` `c62fcd66...`）。
-  - 真实仿真回放报告：`/ytech_m2v8_hdd/tcz/flashcua_sft_data_v3/sim_verify_{val,train}.json`（`10/10` 局、`101/101` 轮、`0` 报错）。
-  - `v2` 全参基线权重与评测：`/mnt/project/humanoid-vla/tcz/models/q38_fc_v2_full_mtp`（`eval_loss=0.2111`），评测结果 `/mnt/project/humanoid-vla/tcz/flashcua_runs/h200_q38_v2_full_lp2_s24_duplex/`（`7/24 = 29.2%`, `63.1 s / 45.3 s`, `68.2 tok/t`）。
-- **当前在跑 `v3` 训练作业**：
-  - **银河 `2×4` H200 全参 `v3`**：作业 `dlcnu14wb633xnvm`（step `27/296`, `loss_action=0.2685`, 初始降损 `-20.5%`，预计 `~23:15 CST` 完结）。
-  - **KML `5kpro` 8×5000P LoRA `v3`**：`klingai-wlf2-ge124-node56` / `tmux: fc_sft_v3_lora16_ep1`（step `25/160`, `loss=0.286–0.329`, 初始 `eval_loss` 降 `-20.6%`，8/8 卡 `100%`，预计 `~20:15 CST` 完结）。
+为避免把“策略误差”与“异步执行漂移”混在一起，Harness 演进独立于训练阶段分为三步，**训练全程与静态选模锁定在确定性 Phase A**：
+
+| 系统阶段 | 解锁条件 | 核心机制（对应代码模块） | 实测 / 目标收益（按实测校准） |
+|---|---|---|---|
+| **Phase A：低延迟稳定基座（默认）** | **已就绪，全程默认** | ① `v4-hybrid` 无损双模协议（`action_dsl.py`）：~78% 极简宏动作 `«...»` + ~22% 复杂逻辑 `«py!...»`；<br>② 只读感知原语 SSE 流式提前派发（`stream_pipeline.py`）+ 原生 `bf16_mtp (k=3)`；<br>③ 确定性异常门控短反思通道（`guard_and_router.py`）：常态步锁低/零思考（`~20–40 tok` 或 `off`），仅在报错、`holding=False`、停滞或 `CodeAsGuard (<4 ms)` 中断时开启短反思窗口 | 单轮 `~80–140 tok`，相对原生串行基线端到端提速 **`3.5×–5.0×`**（H200 实测已达 `5.3×–9.6×`） |
+| **Phase B：前置条件门控异步队列** | **静态 RoboDojo SR 稳过能力门槛（参考 `~40%`）后解锁** | 在安全长距转运期由 27B 异步前瞻规划下一宏块写入 `DuplexChunkExecutor`（`duplex_runtime.py`）；出队前校验前序物理条件（夹持/位移/接触），违背则毫秒级清空队列切回 Phase A 短反思；`ASTLookaheadPolicy` 自动禁止跨越 `py!` 块盲目预取 | 先在冻结 Stage 2/3 权重上零样本验收；目标静态 SR 零回撤前提下较 Phase A 再提速 **`1.3×–1.7×`**（累计 `5.5×–7.0×`） |
+| **Phase C：物理级硬中断与事件重规划** | **高动态抗扰场景按需解锁** | 将长运动原语拆解为可即时抢占的微动作流；正常执行期由轻量本体/视觉监控静默放行，检测突移/滑脱/碰撞风险时触发 `«abort! > ...»` 物理硬中断并唤醒 27B；按时序误差补充少量 Time-Aligned DAgger | 目标显著抬升动态扰动恢复率（CRR），累计端到端提速 **`6.0×–9.0×`** |
+
+---
+
+## 三、三阶段后训练主线与弹性校准机制
+
+### Stage 1：无损紧凑格式与多平台具身能力 SFT
+- **目标**：在冻结 `Qwen3.8-27B` 底座上掌握 `v4-hybrid` 无损格式、宏动作合并、3D 感知工具调用与单/双臂基础操作，并以 `25%–30%` 空间+通用 VQA 混训防止 27B 视觉定位遗忘。
+- **动态扩量策略（由实测驱动，不盲目定死）**：
+  - **R1 摸底轮（当前在跑）**：先跑 `v4-hybrid` `24,162` 决策步（含 `16,162` 非 `l0` RoboDojo 步 + LIBERO + RoboCasa，`75:25` VQA，1 Epoch），在 Phase A 大规模 Dev Gate 上实测无损协议相对 `v3` 的真实 SR 跃升与 MTP 接受率；
+  - **R2 按需扩量轮**：若 R1 在 RoboDojo Dev Gate 上尚未稳过 **~30%–36%** 门禁（对标 HexaRUA-27B 纯 SFT `31.5%`），立即扩容至全量无损盘上多平台轨迹（参考 `~50k–80k` 决策步，含全量 `29.5k` Fast-RUA 无损 + 扩充非 `l0` RoboDojo + LIBERO-Long）并训练 **`1.5–2 Epochs`**，直至稳过 Stage 1 门禁。
+
+### Stage 2：近 On-Policy 失败恢复与有效短反思 SFT（Reflection SFT）
+- **核心原则**：消除纯成功蒸馏的暴露偏差，贴合 Stage 1 学生自身的真实失败分布，严格控制反思长度（`<reflect>cause -> delta_xyz</reflect>`，干净回合 0 开销，报错/中断回合 `~25–100 tok`）。
+- **先导验证 + 正式管线**：
+  - **先导小规模验证（KML `5kpro` 在跑）**：通过 [build_stage2_short_reflection_data.py](../scripts/build_stage2_short_reflection_data.py) 验证 `<reflect>` 标签剥离、低 token 恢复及 `LIBERO-Pro2 n=96` 三方对照（`CTRL` vs `UPGRADED` vs `UPGRADED + <reflect>`）；
+  - **正式近 On-Policy 管线（Stage 1 达标后启动）**：
+    1. **纯仿真受控扰动注入（`30%–50%` 概率）**：目标位移（`5–10 cm`）、接触滑脱/倾倒、前置子任务回滚；
+    2. **三级恢复数据配比（按实测收敛微调）**：**Tier 0** 学生纯 On-Policy 自救（`~10%`）+ **Tier 1 Guided Student DAgger 主力**（断点给 1–2 句短提示由 Stage 1 自主跑通恢复后缀后剥离提示，`~30%–35%`）+ **Tier 2** 压缩强教师兜底（`<= 恢复样本 20%`）+ **Stage 1 正常成功回放**（`~35%–40%`，防常态误触发反思）+ **物理异常判别 VQA**（`~10%`）；
+    3. **严格 `-100` Token Loss Masking**：原始失败动作前缀全部置 `-100`（仅作上下文，绝不模仿错误动作），只监督经仿真校验通过的短反思与恢复动作；
+    4. **验收关注点**：RoboDojo 静态 SR 稳步抬升（目标进入 **`~38%–43%`** 区间、静态零掉点）、动态扰动 CRR 显著跃升、正常任务误触发反思率受控（参考 `< 15%`）、困难任务 `G=8` 全失败零梯度比例大幅压低以打通 RL 冷启动。
+
+### Stage 3：在线仿真有效反思强化学习（Effective-Reflection GRPO）
+- **定位**：借在线仿真交互突破模仿学习上限（依托银河 `verl` 环境，在 RoboDojo + LIBERO-Long 训练集开展 `G=8` 在线 GRPO，训练期保持 `30%–50%` 扰动注入，全程运行 Phase A）。
+- **复合奖励与防 Hack 三重护栏**：
+  1. **结果门控**：主奖励为仿真原生 `0/1` 成功谓词 `R_succ`；仅在任务成功或关键子任务净推进时结算有效反思奖励 `R_ref`；
+  2. **上限与物理去重**：单局有效反思计数与总加分设硬上限（参考 `<= 0.25`），保证“一次顺畅成功”永远优于“先错再救”，并对同一异常的重复松抓去重；
+  3. **长度软惩罚（`R_len`）**：单步平均思考超过阈值（按 Stage 2 实测分布校准，参考 `~60–80 tok`）施加线性扣分，杜绝 CoT 长度反弹。
+- **后置解锁**：待 Stage 3 静态 SR 站稳（目标冲刺 **`~46%–52%`**）后，冻结权重按需解锁 **Phase B** 异步队列与 **Phase C** 物理抢占。
+
+---
+
+## 四、评测基准、防泄漏与执行红线
+
+彻底淘汰 24 局单 seed 选模（单局波动 `4.17 pp`），执行四项硬性纪律：
+
+1. **严格任务/种子/布局物理隔离**：
+   - 训练、DAgger、RL 与评测脚本分离 Seed / Layout 白名单（交集严格为空）；RoboDojo 训练严格剔除全部 `_l0` 与 `seed=0`；`LIBERO-Pro2` 严格冻结官方 8 个 Held-out 未见任务（`96ep` 分层 Dev Gate / `339ep` Full Benchmark）。
+2. **绝不以 `eval_loss` 选模**：
+   - 所有 Stage 1 / Stage 2 Checkpoint 均须在固定大规模 **Dev Gate**（如 `RoboDojo` 多任务多 seed `34 → 68 → 100` 局 + `LIBERO-Pro2 96` 局）实跑 Phase A 仿真，以**真实 SR + 端到端耗时 + MTP 接受率**综合选模；Full Benchmark 仅对锁定阶段胜出权重执行。
+3. **统一预算与多维指标口径**：
+   - 同步报告：静态 SR、固定总 Token 预算 SR、动态扰动 CRR（Stage 2+）、有效反思率与误触发率、端到端墙钟耗时（均值/中位/成功局）、S2 单轮延迟与实测 MTP 接受长度；并按需抽测通用 VQA 基准确认 27B 视觉底座无退化。
+4. **算力与数据隔离红线**：
+   - 仅使用 **银河 H200（`<= 16` 卡并发）** 与 **KML `5kpro`（`8× RTX PRO 5000 72GB`）**，严禁触碰任何 A800；
+   - 银河侧公共数据及全部衍生数据/构建脚本严格保留在银河持久化目录，绝不跨集群拷贝至 KML、VPS、本地或公开仓库；
+   - 运行时严格保持零 `/dev/shm` 写入，KML `5kpro` 全天候遵守 8/8 卡资源与守护规范。
+
+---
+
+## 五、当前在跑实验状态（2026-12-29 12:15 CST）
+
+- **银河 `1×8 H200` 纯 GPU ZeRO-3 `v4-hybrid` Stage 1 SFT (`dlc170jhfv8i000v`)**：运行中（`GBS=64`，`24,162` 步 × `1 ep`，`75:25` VQA；预留 8 张空闲 H200 供 `0.5 ep` / `1.0 ep` 出 ckpt 后立即跑大规模 Phase A Dev Gate）。
+- **KML `5kpro` 8 卡 Stage 2 短反思先导 LoRA16 (`fc_5k_v3_reflect_sft`)**：运行中（`902` 步 KML 本地数据，完训自动合并 MTP 后立即在 `LIBERO-Pro2 n=96` 跑三方配对评测）。

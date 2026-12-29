@@ -34,13 +34,14 @@ Pure-harness FlashCUA-style acceleration prototype for Robot-Use Agents (**RUAs*
 - **Compute policy**: Evaluated strictly on **RTX 5000 Pro** (`5kpro`) and **Yinhe DLC H200** (no A800 GPUs).
 - **KV-prefix stability**: `preserve_thinking=True` is kept enabled when `history_reasoning=False` so prior-turn `<think>\n\n</think>\n\n` prefixes remain byte-identical across turns.
 
-## Latest Qwen3.8-27B FlashCUA-RUA (`v3` SFT + Native `bf16_mtp` + True-Duplex)
+## Latest Qwen3.8-27B Fast-Reflection RUA (`v4-hybrid` Lossless Protocol + Phase A/B/C Roadmap)
 
-For the latest **Qwen3.8-27B** compact frozen-vocab `«...»` protocol, simulation-verified `v3` SFT dataset, lossless `bf16_mtp` serving, **live Stage-1 `--duplex-tail-prefill` (`-49.5%` TTFT, `30.9s` success wall = `7.75×`)**, and architectural synthesis of FlashCUA / Ora-Omni / FastVLA / Yinhe `Galbot-RUA` harness concepts:
+Upgraded from `v3` narrow DSL to the **zero-vocab two-tier `v4-hybrid` protocol** (`77.45%` ultra-compact `«...»` + 5 added primitives + `22.55%` lossless `«py!\n...\n»` escape hatch), eliminating the `58.3%` AST filter drop bias (`41.7% → 99.64%` retention on `Fast-RUA-SFT-Action`, `100.0%` on `val`). Paired with **`ASTLookahead + <4 ms CodeAsGuard + TriSpeedBrainRouter + Duplex`**, large-scale `LIBERO-Pro2 n=96` SR rose **`18.75% → 24.21%` (`+5.46 pp`)** at **`39.06 s` success wall (`6.13×`)**, while decoupling system evolution (**Phase A deterministic low-latency base → Phase B precondition-gated async queue → Phase C physical preemption**) from three-stage post-training (**Stage 1 lossless SFT → Stage 2 near-on-policy Guided DAgger `<reflect>` SFT → Stage 3 Effective-Reflection GRPO**).
 
-- **Architecture, Absorbed Papers & Yinhe Harness Takeaways**: [`docs/ARCHITECTURE_AND_ABSORBED_METHODS.md`](docs/ARCHITECTURE_AND_ABSORBED_METHODS.md)
-- **Qwen3.8-27B Bringup, `v2`/`v3` SFT & Duplex Benchmark Results**: [`docs/QWEN38_FLASHCUA_RESULTS.md`](docs/QWEN38_FLASHCUA_RESULTS.md)
-- **Full Experiment Plan (M0–M5)**: [`docs/FLASHCUA_RUA_EXPERIMENT_PLAN.md`](docs/FLASHCUA_RUA_EXPERIMENT_PLAN.md)
+- **High-Level Algorithm & System Roadmap (`v4.0`, Phase A/B/C + Stage 1–3)**: [`docs/FLASHCUA_RUA_EXPERIMENT_PLAN.md`](docs/FLASHCUA_RUA_EXPERIMENT_PLAN.md)
+- **Qwen3.8-27B Bringup, `v2`/`v3` SFT, Duplex & `n=96` Paired Results**: [`docs/QWEN38_FLASHCUA_RESULTS.md`](docs/QWEN38_FLASHCUA_RESULTS.md)
+- **Architecture, Absorbed Papers & Harness Takeaways**: [`docs/ARCHITECTURE_AND_ABSORBED_METHODS.md`](docs/ARCHITECTURE_AND_ABSORBED_METHODS.md)
+- **Stage-2 Motion-Level Short-Reflection Builder**: [`scripts/build_stage2_short_reflection_data.py`](scripts/build_stage2_short_reflection_data.py)
 - **Latest `v3` Duplex & `v2` Full-Param Success Trajectories**: [`examples/trajectories/qwen38_v3_duplex/README.md`](examples/trajectories/qwen38_v3_duplex/README.md)
 
 ## Verified Results, Timeline & Example Trajectories (`v4`)
