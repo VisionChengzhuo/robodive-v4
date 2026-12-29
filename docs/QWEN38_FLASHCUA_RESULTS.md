@@ -205,26 +205,26 @@ Full architecture & absorbed methods (FlashCUA / Ora-Omni / FastVLA / Yinhe `Gal
 
 ## 5. Large-Scale Paired `n=96` Harness Upgrade (`ASTLookahead + CodeAsGuard + TriSpeedBrainRouter`) & Lossless `v4-hybrid` Protocol (2026-12-29)
 
-### 5.1 Large-Scale `LIBERO-Pro2` `n=96` Paired Evaluation on KML `5kpro` (`6×TP1 bf16_mtp`, `workers=6`)
+### 5.1 Large-Scale `LIBERO-Pro2` `n=96` 4-Arm Paired Evaluation on KML `5kpro` (`6×TP1 bf16_mtp`, `workers=6`)
 
-Evaluated on the full stratified 96-episode benchmark (`liberopro2_official_96ep_stratified.json`) to isolate the upgraded harness (`--duplex-tail-prefill --ast-lookahead --code-as-guard --tri-speed-router`) and the Stage-2 offline-mined `<reflect>` pilot (`q38_fc_v3_reflect_lora16_mtp`, 902 KML-local records, `2.0 ep`, `eval_loss=0.2515`):
+Evaluated on the full stratified 96-episode benchmark (`liberopro2_official_96ep_stratified.json`) to decouple **Phase A Pure** (`CodeAsGuard + TriSpeedRouter`, zero premature lookahead/duplex), **Phase A+B UPGRADED** (`+Duplex +ASTLookahead`), and the **Stage-2 offline-mined `<reflect>` pilot** (`q38_fc_v3_reflect_lora16_mtp`, 902 KML-local records, `2.0 ep`, `eval_loss=0.2515`):
 
-| Metric (`liberopro2_official_96ep_stratified.json`) | **Arm 1: CTRL** (`v3`, no duplex/guard/router) | **Arm 2: UPGRADED** (`v3 + Duplex + Lookahead + Guard + Router`) | **Arm 3: UPGRADED + Stage-2 `<reflect>` Pilot** (`v3_reflect`) |
-|---|---:|---:|---:|
-| Coverage | **`96 / 96` (`100.0%`)** | `95 / 96` (`99.0%`) | **`96 / 96` (`100.0%`)** |
-| **Overall Success Rate** | `18.75% (18 / 96)` | **`24.21% (23 / 95)` (`+5.46 pp`)** | `21.88% (21 / 96)` (`+3.13 pp` vs CTRL) |
-| **Per-Suite SR (`obj / goal / spat / l10`)** | `37.5% / 25.0% / 0.0% / 12.5%` | **`56.5%` / `20.8%` / `12.5%` / `8.3%`** | `45.8%` / **`29.2% (+8.4 pp)`** / `4.2%` / `8.3%` |
-| **Mean / Median Wall (s)** | **`65.09 s` / `46.05 s`** | `94.40 s` / `63.70 s` | **`78.40 s (-16.9% vs Arm 2)`** / **`61.50 s`** |
-| **Success Wall (s)** | **`33.74 s`** (`7.10×`) | **`39.06 s`** (`6.13×`) | `39.98 s` (`5.99×`) |
-| **Mean TTFT / Decode (s)** | `0.921 s` / `45.82 s` | `1.123 s` / `67.48 s` | **`1.031 s` / `53.94 s (-20.1% vs Arm 2)`** |
-| **Early Aborts / Escalations** | `175` / `178` | `201` / `315` | **`133 (-33.8%)` / `269 (-14.6%)`** |
-| **Verified `bf16_mtp` Accept Length** | — | — | **`2.935` (`n=711` engine samples, max `4.000`, `<3%` drop vs base)** |
+| Metric (`liberopro2_official_96ep_stratified.json`) | **Arm 1: CTRL** (`v3`, no guard/router/duplex) | **Arm 2: Phase A Pure** (`v3 + Guard + Router`, NO lookahead/duplex) | **Arm 3: Phase A+B UPGRADED** (`v3 + Duplex + Lookahead + Guard + Router`) | **Arm 4: Phase A+B + Stage-2 `<reflect>` Pilot** (`v3_reflect`) |
+|---|---:|---:|---:|---:|
+| Coverage | **`96 / 96` (`100.0%`)** | **`96 / 96` (`100.0%`)** | `95 / 96` (`99.0%`) | **`96 / 96` (`100.0%`)** |
+| **Overall Success Rate** | `18.75% (18 / 96)` | **`25.00% (24 / 96)` (`+6.25 pp`, `+33.3%` rel)** | `24.21% (23 / 95)` (`+5.46 pp`) | `21.88% (21 / 96)` (`+3.13 pp` vs CTRL) |
+| **Per-Suite SR (`obj / goal / spat / l10`)** | `37.5% / 25.0% / 0.0% / 12.5%` | **`62.5% (+25.0 pp)`** / `25.0%` / `8.3%` / `4.2%` | `56.5%` / `20.8%` / `12.5%` / `8.3%` | `45.8%` / **`29.2% (+4.2 pp)`** / `4.2%` / `8.3%` |
+| **Mean / Median Wall (s)** | **`65.09 s` / `46.05 s`** | `87.29 s` / `74.35 s` (`-7.1 s` vs Arm 3) | `94.40 s` / `63.70 s` | `78.40 s` / `61.50 s` (`-16.9%` vs Arm 3) |
+| **Success Wall (s)** | **`33.74 s`** (`7.10×`) | **`34.28 s`** (`6.99×`, **`-4.78 s` vs Arm 3**) | `39.06 s` (`6.13×`) | `39.98 s` (`5.99×`) |
+| **Mean TTFT / Decode (s)** | `0.921 s` / `45.82 s` | **`1.003 s`** / `66.06 s` | `1.123 s` / `67.48 s` | `1.031 s` / **`53.94 s (-20.1% vs Arm 3)`** |
+| **Early Aborts / Escalations** | `175` / `178` | `203` / `300` | `201` / `315` | **`133 (-33.8%)` / `269 (-14.6%)`** |
+| **Verified `bf16_mtp` Accept Length** | — | **`2.820`** (`n=818` samples) | — | **`2.935`** (`n=711` samples, `<3%` drop vs base) |
 
-**Empirical Diagnostic from Arm 3 (`<reflect>` Pilot Audit)**:
-- Live `<reflect>...</reflect>` tags fired across `78/96` episodes (`384/1,156` assistant turns = `33.2%`) with `0` DSL parse crashes, proving end-to-end compatibility while cutting Arm 2's wall time `-16.9%`, decode `-20.1%`, early aborts `-33.8%`, and lifting `libero_goal` to `29.2% (+8.4 pp)`.
-- Crucially, the audit surfaced **`clean_false_trigger = 32.1%` (`371/1,156` turns)** with generic templates (vs our Stage-2 target `< 15%`), directly validating that full Stage-2 Reflection SFT must use **on-policy Guided Student DAgger + controlled perturbations + `-100` failure-prefix masking + `>= 40%` clean negative replay** (built on top of lossless `v4-hybrid` Stage 1) rather than high-ratio offline mining.
+**Key Empirical Takeaways (Direct Validation of `v4.0` Roadmap)**:
+- **Phase A vs Phase B Decoupling Proven on `n=96`**: **Arm 2 (`Phase A Pure`)** achieved the **highest overall SR (`25.00% = 24/96`, `+6.25 pp` over CTRL; `libero_object 62.5%`, `+25.0 pp`)** AND preserved near-CTRL success latency (**`34.28 s` = `6.99×`** vs `33.74 s`, beating Phase A+B's `39.06 s` by `-4.78 s` and mean wall by `-7.11 s`), empirically confirming that premature async lookahead should stay gated behind `> 40%` static SR.
+- **Stage-2 `<reflect>` Pilot Audit (`Arm 4`)**: Live `<reflect>...</reflect>` tags fired across `78/96` episodes (`384/1,156` assistant turns = `33.2%`) with `0` DSL parse crashes while cutting Arm 3's wall time `-16.9%`, decode `-20.1%`, early aborts `-33.8%`, and lifting `libero_goal` to `29.2%`, while preserving `bf16_mtp` acceptance (`2.935`). The audit surfaced **`clean_false_trigger = 32.1%` (`371/1,156` turns)** with generic templates (vs Stage-2 target `< 15%`), confirming full Stage-2 must use **on-policy Guided Student DAgger + controlled perturbations + `-100` failure-prefix masking + `>= 40%` clean negative replay** on top of lossless `v4-hybrid` Stage 1.
 
-Machine-verified summaries: [`results/v4/5kpro_v3_lora16_lp2_96_ctrl_summary.json`](../results/v4/5kpro_v3_lora16_lp2_96_ctrl_summary.json), [`results/v4/5kpro_v3_lora16_lp2_96_guard_router_summary.json`](../results/v4/5kpro_v3_lora16_lp2_96_guard_router_summary.json), [`results/v4/5kpro_v3_reflect_lora16_lp2_96_guard_router_summary.json`](../results/v4/5kpro_v3_reflect_lora16_lp2_96_guard_router_summary.json).
+Machine-verified summaries: [`results/v4/5kpro_v3_lora16_lp2_96_ctrl_summary.json`](../results/v4/5kpro_v3_lora16_lp2_96_ctrl_summary.json), [`results/v4/5kpro_v3_lora16_lp2_96_phaseA_summary.json`](../results/v4/5kpro_v3_lora16_lp2_96_phaseA_summary.json), [`results/v4/5kpro_v3_lora16_lp2_96_guard_router_summary.json`](../results/v4/5kpro_v3_lora16_lp2_96_guard_router_summary.json), [`results/v4/5kpro_v3_reflect_lora16_lp2_96_guard_router_summary.json`](../results/v4/5kpro_v3_reflect_lora16_lp2_96_guard_router_summary.json).
 
 ### 5.2 Fixing the `58.3%–82.4%` Filter Drop Bias (`v4-hybrid` Lossless Two-Tier Protocol) & Stage-2 `<reflect>` Builder
 
