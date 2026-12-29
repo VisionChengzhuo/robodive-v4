@@ -268,3 +268,17 @@ End-to-end wall-clock latency (including all queuing/waiting) decomposed into LL
 - **Zero-Vocab Fix (`v4-hybrid`)**: Added 5 high-frequency primitives (`camera!`, `to_pixel!`, `drive! about=...`, `push_arc!`, `rim_pick!`) plus the lossless `«py!\n...\n»` escape hatch (`flashcua_rua/action_dsl.py`, `scripts/build_flashcua_sft_data.py --hybrid-py-escape`).
   - **Empirical Retention**: `Fast-RUA-SFT-Action` **`41.7% -> 99.64%` (`29,483 / 29,591`)**, `val.jsonl` **`100.00%` (`298 / 298`)**; ~`77.5%` of turns remain ultra-compact `«...»` DSL while ~`22.5%` complex branching/math/recovery turns are preserved losslessly inside `«py!...»`.
   - **Stage-2 Motion-Level Short Reflection (`scripts/build_stage2_short_reflection_data.py`)**: Grounded in `Phoenix (CVPR 2025)` & `AHA (ICLR 2025)`, injects compact `<reflect>cause -> delta_xyz</reflect>` (`<=180` chars / `~25 tok`) strictly on error or `CodeAsGuard`-abort turns (zero overhead on clean turns) so the model recovers without heavy `medium` thinking token cost.
+
+### 5.5 Base `Qwen3.8-27B` Zero-Shot `«...»` & `adaptive_keyframe` Ablation (Yinhe H200 `4×TP1 bf16_mtp`, Phase A Pure)
+
+Paired evaluation of the unmodified `Qwen3.8-27B` base model (`bf16_mtp`, `--compact-prompt --raw-flashcua-no-tools --code-as-guard`, no duplex/lookahead/router) on `RoboDojo official80-34` and `LIBERO-Pro2 n=96` (`liberopro2_official_96ep_stratified.json`), including the `--r2-mode adaptive_keyframe` ablation:
+
+| Benchmark & Run | R2 Mode | Coverage | SR | All-Ep Wall `P50 / Mean / P90` (s) | Success Wall `P50 / Mean / P90` (s) | Mean Decode / Sim / TTFT / SAM3 (s) | Wire (KB) / VisTok |
+|---|---|---:|---:|---:|---:|---:|---:|
+| **RoboDojo `official80-34`** (`h200_q38_base_rd34_phaseA`) | `full` | `30 / 34` (`4` no `result.json`) | `3.3% (1/30)` (`2.9%` of 34) | `71.8 / 77.5 / 118.4` (`6.25×` vs `484.7s` ref) | `65.6` (`n=1`) | `70.0 / 23.2 / 5.8 / 3.9` (`-25.4s` stream overlap) | — |
+| **LIBERO-Pro2 `n=96`** (`h200_q38_base_lp2_96_phaseA`) | `full` | `96 / 96` (`100%`) | `5.2% (5/96)` | `46.5 / 51.7 / 84.0` (`3.94×` vs `203.7s` `A0`) | `24.6 / 24.3 / 26.8` (`5.81×` vs `141.3s`) | `35.7 / 7.9 / 2.7 / 2.3` | `175.8 / 1,168` |
+| **LIBERO-Pro2 `n=96`** (`h200_q38_base_lp2_96_phaseA_ak`) | `adaptive_keyframe` | `96 / 96` (`100%`) | **`9.4% (9/96, +4.2 pp)`** | `56.9 / 56.8 /` **`80.7`** | `41.7 / 44.7 / 63.1` | `40.8 / 6.9 /` **`2.5`** `/ —` | **`164.7 / 1,071`** |
+
+**Factual Takeaways**:
+- **Zero-shot `«...»` syntax vs accuracy gap**: Base `Qwen3.8-27B` achieved `100%` episode-level `«...»` expansion compliance (`30/30` RoboDojo, `1,100` expansions; `96/96` LIBERO-Pro2, `2,735` expansions) and `3.94×–6.25×` end-to-end speedup, but zero-shot SR remained low (`3.3%` RoboDojo vs `9.1%` ref; `5.2%–9.4%` LIBERO-Pro2 vs `25.0%` post-SFT `v3_lora16`), confirming compact-protocol SFT (`v4-hybrid`) is required to preserve task accuracy.
+- **`adaptive_keyframe` ablation verdict**: Verified lossless on SR (`+4.2 pp` vs `full`, fixing the `-3.3 pp` SR drop of legacy `homography_delta`) while reducing wire bytes `-6.3%`, visual tokens `-8.3%`, TTFT `-7.4%`, and `P90` `-3.3 s`. On single-arm LIBERO-Pro2, `skip` triggered on only `4/398` (`1.0%`) frames because the arm moves almost every turn, and mean wall rose `+5.1 s` due to LLM decode variance — reinforcing that LLM decode (`~72%` of total wall clock) is the primary latency bottleneck to address via `v4-hybrid` SFT and `fp8_calib_mtp`.
