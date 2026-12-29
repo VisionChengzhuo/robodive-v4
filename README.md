@@ -4,7 +4,7 @@ Low-latency embodied **Robot-Use Agent (RUA)** harness & post-training codebase 
 
 ---
 
-## Latest Verified Results & Conclusions (2026-12-29 CST, `307/307` pytest PASS)
+## Latest Verified Results & Conclusions (2026-12-29 CST, `309/309` pytest PASS)
 
 ### 1. Zero-Vocab Lossless `v4-hybrid` Protocol (Fixes the `58.3%` Filter Drop Bias)
 - **Root Cause Diagnosed**: Pure narrow DSL decompilation in `v3` dropped **`58.3%`** (`19,771` records) of `Fast-RUA-SFT-Action` and up to **`82.4%`** of complex RoboDojo trajectories — selectively discarding `if/else` branching, spatial coordinate math, and `try/except` recovery.

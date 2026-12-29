@@ -171,8 +171,11 @@ def inject_short_reflection_into_record(
 
     new_msgs: list[dict[str, Any]] = []
     last_asst_text = ""
+    last_asst_idx: int | None = None
     last_obs_text = ""
     injected_indices: list[int] = []
+    failed_turn_indices: list[int] = []
+    supervised_turn_indices: list[int] = []
 
     for idx, m in enumerate(msgs):
         role = str(m.get("role") or "")
@@ -189,6 +192,13 @@ def inject_short_reflection_into_record(
             content = str(m.get("content") or "")
             cause = classify_failure_cause(last_obs_text) if last_asst_text else None
             if cause is not None and "<reflect>" not in content and extract_flashcua_blocks(content):
+                # Mark preceding failed assistant turn for -100 loss masking so SFT never imitates failures
+                if last_asst_idx is not None:
+                    new_msgs[last_asst_idx]["loss_mask"] = 0
+                    if last_asst_idx not in failed_turn_indices:
+                        failed_turn_indices.append(last_asst_idx)
+                    if last_asst_idx in supervised_turn_indices:
+                        supervised_turn_indices.remove(last_asst_idx)
                 refl = synthesize_motion_short_reflection(
                     cause=cause,
                     prev_action=last_asst_text,
@@ -210,12 +220,20 @@ def inject_short_reflection_into_record(
                     return None, f"compile_fail:{exc}"
                 m2 = dict(m)
                 m2["content"] = new_content
+                m2["loss_mask"] = 1
                 new_msgs.append(m2)
                 injected_indices.append(idx)
+                supervised_turn_indices.append(idx)
                 last_asst_text = new_content
+                last_asst_idx = idx
             else:
-                new_msgs.append(dict(m))
+                m2 = dict(m)
+                m2.setdefault("loss_mask", 0 if only_if_recovery_on_final_turn else 1)
+                if m2["loss_mask"] == 1:
+                    supervised_turn_indices.append(idx)
+                new_msgs.append(m2)
                 last_asst_text = content
+                last_asst_idx = idx
         else:
             new_msgs.append(dict(m))
 
@@ -231,6 +249,9 @@ def inject_short_reflection_into_record(
         **meta,
         "stage2_short_reflection": True,
         "reflection_turn_indices": injected_indices,
+        "failed_turn_indices": failed_turn_indices,
+        "supervised_turn_indices": supervised_turn_indices,
+        "mask_failed_prefix_value": -100,
     }
     return out, "ok"
 
@@ -286,19 +307,131 @@ def mine_stage2_short_reflections(
     }
 
 
+def mine_rollout_dagger_reflections(
+    rollout_dirs: Sequence[Path],
+    dst_jsonl: Path,
+    *,
+    dual_arm: bool = True,
+    benchmark: str = "robodojo",
+    require_success: bool = True,
+) -> dict[str, Any]:
+    """Tier-2 Guided Student DAgger & Controlled-Perturbation rollout slicer.
+
+    Scans episode directories containing ``result.json`` + ``transcript.json`` (and optional
+    ``flashcua_telemetry.json``), keeps only verified recoveries (``success=True`` when
+    ``require_success=True``), slices prefixes up to each causal recovery turn, tags failed
+    student prefix turns with ``loss_mask=0`` (trainer masks to ``-100``), injects one
+    ``<reflect>...</reflect>`` line, and validates ``compile_ril_or_python`` + ``ast.parse``.
+    """
+    stats = Counter()
+    mined: list[dict[str, Any]] = []
+
+    for root in rollout_dirs:
+        root_p = Path(root)
+        if not root_p.exists():
+            stats["missing_root"] += 1
+            continue
+        candidates = [root_p] if (root_p / "transcript.json").is_file() else sorted(
+            p.parent for p in root_p.rglob("transcript.json")
+        )
+        for ep_dir in candidates:
+            stats["episodes_scanned"] += 1
+            res_p = ep_dir / "result.json"
+            if require_success:
+                if not res_p.is_file():
+                    stats["skip:no_result"] += 1
+                    continue
+                res = json.loads(res_p.read_text(encoding="utf-8"))
+                if not bool(res.get("success", False)):
+                    stats["skip:unsuccessful"] += 1
+                    continue
+            raw_t = json.loads((ep_dir / "transcript.json").read_text(encoding="utf-8"))
+            msgs = raw_t.get("messages") if isinstance(raw_t, Mapping) else raw_t
+            if not isinstance(msgs, list) or len(msgs) < 4:
+                stats["skip:short_transcript"] += 1
+                continue
+            telem_p = ep_dir / "flashcua_telemetry.json"
+            guard_aborts = 0
+            if telem_p.is_file():
+                try:
+                    t_obj = json.loads(telem_p.read_text(encoding="utf-8"))
+                    guard_aborts = int((t_obj.get("guard") or {}).get("guard_aborts_total", 0))
+                except Exception:
+                    guard_aborts = 0
+
+            for end_idx in range(3, len(msgs)):
+                if str(msgs[end_idx].get("role") or "") != "assistant":
+                    continue
+                prefix_rec = {
+                    "id": f"dagger/{ep_dir.name}/t{end_idx}",
+                    "images": [],
+                    "tools": [],
+                    "meta": {
+                        "benchmark": benchmark,
+                        "dual_arm": dual_arm,
+                        "source": "tier2_guided_student_dagger",
+                        "episode_dir": ep_dir.name,
+                        "guard_aborts_total": guard_aborts,
+                    },
+                    "messages": msgs[: end_idx + 1],
+                }
+                out, reason = inject_short_reflection_into_record(
+                    prefix_rec, only_if_recovery_on_final_turn=True
+                )
+                if out is not None:
+                    mined.append(out)
+                    stats["dagger_recovery_mined"] += 1
+                else:
+                    stats[f"slice_skip:{reason.split(':')[0]}"] += 1
+
+    dst_jsonl.parent.mkdir(parents=True, exist_ok=True)
+    h = hashlib.sha256()
+    with dst_jsonl.open("w", encoding="utf-8") as fout:
+        for r in mined:
+            line = json.dumps(r, ensure_ascii=False) + "\n"
+            fout.write(line)
+            h.update(line.encode("utf-8"))
+
+    return {
+        "rollout_dirs": [str(p) for p in rollout_dirs],
+        "dst": str(dst_jsonl),
+        "dagger_recovery_records": len(mined),
+        "sha256": h.hexdigest(),
+        "stats": dict(stats),
+    }
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Build Stage-2 Short-Reflection Flywheel SFT dataset")
-    ap.add_argument("--src", required=True, help="Source v4-hybrid JSONL")
+    ap.add_argument("--src", default="", help="Source Tier-1 v4-hybrid JSONL")
+    ap.add_argument(
+        "--rollout-dir",
+        action="append",
+        default=[],
+        help="Tier-2 Guided Student DAgger / perturbation rollout directory (repeatable)",
+    )
     ap.add_argument("--dst", required=True, help="Output Stage-2 short-reflection JSONL")
     ap.add_argument("--clean-replay-ratio", type=float, default=1.0)
     ap.add_argument("--max-recovery", type=int, default=0)
+    ap.add_argument("--single-arm", action="store_true", help="Set dual_arm=False for Tier-2 rollout slicing")
+    ap.add_argument("--benchmark", default="robodojo")
     args = ap.parse_args(argv)
-    summary = mine_stage2_short_reflections(
-        Path(args.src),
-        Path(args.dst),
-        clean_replay_ratio=args.clean_replay_ratio,
-        max_recovery=args.max_recovery,
-    )
+    if args.rollout_dir and not args.src:
+        summary = mine_rollout_dagger_reflections(
+            [Path(d) for d in args.rollout_dir],
+            Path(args.dst),
+            dual_arm=not args.single_arm,
+            benchmark=args.benchmark,
+        )
+    elif args.src:
+        summary = mine_stage2_short_reflections(
+            Path(args.src),
+            Path(args.dst),
+            clean_replay_ratio=args.clean_replay_ratio,
+            max_recovery=args.max_recovery,
+        )
+    else:
+        ap.error("Provide --src and/or --rollout-dir")
     print(json.dumps(summary, indent=2, ensure_ascii=False))
     return 0
 

@@ -27,11 +27,11 @@ from ._bootstrap import (
 
 BenchName = Literal["robodojo", "liberopro2"]
 ThinkingMode = Literal["off", "low", "medium", "adaptive_turn1"]
-R2Mode = Literal["full", "naive_diff", "homography_delta", "foveated_roi"]
+R2Mode = Literal["full", "naive_diff", "homography_delta", "foveated_roi", "adaptive_keyframe"]
 
 VALID_BENCHES: tuple[BenchName, ...] = ("robodojo", "liberopro2")
 VALID_THINKING_MODES: tuple[ThinkingMode, ...] = ("off", "low", "medium", "adaptive_turn1")
-VALID_R2_MODES: tuple[R2Mode, ...] = ("full", "naive_diff", "homography_delta", "foveated_roi")
+VALID_R2_MODES: tuple[R2Mode, ...] = ("full", "naive_diff", "homography_delta", "foveated_roi", "adaptive_keyframe")
 VALID_ABLATION_IDS: tuple[str, ...] = ("A0_serial", "A1", "A2", "A3", "A4", "A5", "A6", "A7")
 
 _NGRAM_SPEC_BASE: Mapping[str, Any] = types.MappingProxyType(

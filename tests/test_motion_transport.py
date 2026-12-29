@@ -675,3 +675,42 @@ def test_async_vision_warmup_dedup_timeout_abort_preserve_coords_and_foveated_16
     pkt_fov = mt_fov.encode_observation("wrist", curr_512, camera_kind="moving", tcp_delta=(0.0, 0.0), prev_frame=prev_512)
     assert pkt_fov.mode_decision == "foveated"
     assert pkt_fov.visual_tokens_est <= 160
+
+
+def test_adaptive_keyframe_viewpoint_and_small_object_motion() -> None:
+    from flashcua_rua.adapters.hexashell_hook import _select_tcp_delta_for_cam
+
+    mt = MotionTransport("adaptive_keyframe", quality=80)
+    f0 = _textured_scene(128, 128, seed=21)
+
+    # 1. Initial frame -> clean full keyframe (no grid overlay)
+    p0 = mt.encode_observation("left_wrist", f0, camera_kind="moving", tcp_delta=None, prev_frame=None)
+    assert p0.mode_decision == "keyframe"
+    assert len(p0.views) == 1 and p0.views[0].grid_scaled_flag is False
+
+    # 2. Moving camera with TCP delta above threshold -> immediate clean full keyframe
+    p1 = mt.encode_observation("left_wrist", f0, camera_kind="moving", tcp_delta=(0.015, 0.0), prev_frame=f0)
+    assert p1.mode_decision == "keyframe"
+    assert p1.telemetry.get("fallback_reason") == "moving_camera_pose_changed"
+    assert p1.views[0].grid_scaled_flag is False
+
+    # 3. Stationary moving camera (other arm moved, this arm TCP delta=0) & unchanged pixels -> skip
+    p2 = mt.encode_observation("left_wrist", f0, camera_kind="moving", tcp_delta=(0.0, 0.0), prev_frame=f0)
+    assert p2.mode_decision == "skip"
+    assert p2.wire_bytes == 0 and p2.visual_tokens_est == 0
+
+    # 4. Static camera unchanged -> skip
+    p3 = mt.encode_observation("head", f0, camera_kind="static", tcp_delta=(0.05, 0.1), prev_frame=f0)
+    assert p3.mode_decision == "skip"
+
+    # 5. Static camera with small localized object motion -> caught by max_patch_mad, clean full keyframe
+    f_small = f0.copy()
+    f_small[8:24, 8:24] = 255 - f_small[8:24, 8:24]
+    p4 = mt.encode_observation("head", f_small, camera_kind="static", tcp_delta=None, prev_frame=f0)
+    assert p4.mode_decision == "keyframe"
+    assert p4.views[0].grid_scaled_flag is False
+
+    # 6. Dual-arm per-arm TCP delta routing
+    deltas = {"left": (0.0, 0.0), "right": (0.04, 0.05)}
+    assert _select_tcp_delta_for_cam("left_wrist", deltas, (0.04, 0.05)) == (0.0, 0.0)
+    assert _select_tcp_delta_for_cam("right_wrist", deltas, (0.0, 0.0)) == (0.04, 0.05)

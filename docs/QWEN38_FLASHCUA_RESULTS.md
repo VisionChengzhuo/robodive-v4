@@ -1,8 +1,8 @@
 # Qwen3.8-27B FlashCUA-RUA Bringup, Zero-Shot Compact Protocol Probe & SFT Dataset Report
 
-Date: 2026-12-28 (CST)  
+Date: 2026-12-29 (CST)  
 Model: `Qwen3.8-27B` (`model_type=qwen3_5`, `262144` max context, 15 native `mtp.*` weights with `mtp_num_hidden_layers=1`)  
-Test Gate: `289 / 289` `pytest` passed (`tests/test_qwen38_mtp_and_protocol.py` + full suite), `0` A800 GPUs used.
+Test Gate: `309 / 309` `pytest` passed (`python3 -m pytest -q`), `0` A800 GPUs used.
 
 ---
 
@@ -245,7 +245,24 @@ Scaled BOTH **CTRL** (`v3 LoRA16+MTP`, `thinking=off`, no guard/router) and **Ph
 
 Machine-verified summaries: [`results/v4/5kpro_v3_lora16_lp2_339_ctrl_summary.json`](../results/v4/5kpro_v3_lora16_lp2_339_ctrl_summary.json), [`results/v4/5kpro_v3_lora16_lp2_339_phaseA_summary.json`](../results/v4/5kpro_v3_lora16_lp2_339_phaseA_summary.json).
 
-### 5.2 Fixing the `58.3%–82.4%` Filter Drop Bias (`v4-hybrid` Lossless Two-Tier Protocol) & Stage-2 `<reflect>` Builder
+### 5.3 Transparent End-to-End Latency Breakdown (`P50 / Mean / P90` & Exec vs LLM Wait, KML `5kpro`)
+
+End-to-end wall-clock latency (including all queuing/waiting) decomposed into LLM decode wait, pure simulation execution (`sim_dispatch`), and remaining overhead (`TTFT + SAM3 + Open + misc`) across `LIBERO-Pro2` `n=339` and `n=96` runs (`result.json` + `flashcua_telemetry.json`):
+
+| Run | N | SR | All-Ep Wall `P50 / Mean / P90` (s) | Success Wall `P50 / Mean / P90` (s) | Mean LLM Decode (s) | Mean Sim Exec `sim_dispatch` (s) | Mean Other (`TTFT+SAM3+Open+misc`, s) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `v3_lora16_339_ctrl` | 339 | 20.4% (69/339) | 46.0 / 60.7 / 100.7 | 30.4 / 34.3 / 48.1 | 42.0 | 9.3 | 9.4 |
+| `v3_lora16_339_phaseA` | 339 | 21.2% (72/339) | 60.1 / 80.9 / 162.7 | 30.9 / 37.9 / 53.2 | 61.3 | 8.6 | 11.2 |
+| `v3_lora16_96_ctrl` | 96 | 18.8% (18/96) | 46.0 / 65.1 / 119.3 | 30.1 / 33.7 / 44.0 | 45.8 | 8.3 | 11.1 |
+| `v3_lora16_96_phaseA` | 96 | 25.0% (24/96) | 74.3 / 87.3 / 176.1 | 30.9 / 34.3 / 45.8 | 66.1 | 8.9 | 12.5 |
+| `v3_lora16_96_guard_only` | 96 | 24.0% (23/96) | 50.1 / 89.5 / 193.1 | 30.5 / 34.0 / 38.2 | 70.4 | 7.3 | 11.8 |
+| `v3_lora16_96_guard_router` | 95 | 24.2% (23/95) | 63.7 / 94.4 / 191.0 | 29.6 / 39.1 / 56.9 | 67.5 | 8.4 | 18.5 |
+| `v3_reflect_96_guard_router` | 96 | 21.9% (21/96) | 61.5 / 78.4 / 134.0 | 31.3 / 40.0 / 75.6 | 53.9 | 8.3 | 16.2 |
+| `a6_adapt_hist_96` (legacy baseline) | 96 | 12.5% (12/96) | 160.8 / 186.9 / 322.9 | 118.3 / 129.8 / 185.7 | 157.0 | 0.0* | 29.9 |
+
+*(Note: `*a6_adapt_hist_96` early telemetry did not split `sim_dispatch_s` separately, so it is folded into Other. On `v3_lora16`, LLM decode wait accounts for **69%–79%** of total wall clock while pure simulation execution is **7.3–9.3 s**.)*
+
+### 5.4 Fixing the `58.3%–82.4%` Filter Drop Bias (`v4-hybrid` Lossless Two-Tier Protocol) & Stage-2 `<reflect>` Builder
 
 - **Root Cause Identified**: Pure narrow DSL decompilation in `v3` dropped `58.3%` of `Fast-RUA-SFT-Action` (`19,771` records) and up to `82.4%` of complex multi-step RoboDojo trajectories — selectively discarding branching (`if/else`), spatial coordinate math, and `try/except` failure-recovery episodes.
 - **Zero-Vocab Fix (`v4-hybrid`)**: Added 5 high-frequency primitives (`camera!`, `to_pixel!`, `drive! about=...`, `push_arc!`, `rim_pick!`) plus the lossless `«py!\n...\n»` escape hatch (`flashcua_rua/action_dsl.py`, `scripts/build_flashcua_sft_data.py --hybrid-py-escape`).

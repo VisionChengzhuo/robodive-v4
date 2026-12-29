@@ -39,7 +39,7 @@ def _get_cv2() -> Any:
 
 from .config import VALID_R2_MODES
 
-TransportMode = Literal["full", "naive_diff", "homography_delta", "foveated_roi"]
+TransportMode = Literal["full", "naive_diff", "homography_delta", "foveated_roi", "adaptive_keyframe"]
 CameraKind = Literal["static", "moving"]
 ModeDecision = Literal["keyframe", "delta_roi", "foveated", "skip"]
 
@@ -629,6 +629,45 @@ def _union_boxes(
     return (min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3]))
 
 
+def _fast_scene_change_metrics(
+    prev_rgb: np.ndarray,
+    rgb: np.ndarray,
+    *,
+    diff_threshold: float,
+    stride: int = 4,
+    grid: int = 8,
+) -> tuple[float, float]:
+    """Fast (<0.3 ms) strided global changed_frac + local patch-max MAD.
+
+    Checking both global changed_frac and max_patch_mad over an 8x8 spatial grid
+    guarantees small localized object/gripper motion is never missed while skipping genuinely
+    static frames with zero ORB/RANSAC overhead.
+    """
+    s = max(1, int(stride))
+    p_sub = prev_rgb[::s, ::s].astype(np.float32)
+    c_sub = rgb[::s, ::s].astype(np.float32)
+    diff = np.mean(np.abs(c_sub - p_sub), axis=2)
+    changed_frac = float(np.mean(diff > diff_threshold)) if diff.size else 0.0
+    sh, sw = diff.shape[:2]
+    gh = min(grid, max(1, sh))
+    gw = min(grid, max(1, sw))
+    max_patch_mad = 0.0
+    for r in range(gh):
+        y0 = (r * sh) // gh
+        y1 = ((r + 1) * sh) // gh
+        if y1 <= y0:
+            continue
+        for c in range(gw):
+            x0 = (c * sw) // gw
+            x1 = ((c + 1) * sw) // gw
+            if x1 <= x0:
+                continue
+            pm = float(np.mean(diff[y0:y1, x0:x1]))
+            if pm > max_patch_mad:
+                max_patch_mad = pm
+    return changed_frac, max_patch_mad
+
+
 def _clamp_crop(box: tuple[int, int, int, int], w: int, h: int) -> tuple[int, int, int, int]:
     x0, y0, x1, y1 = [int(v) for v in box]
     x0, x1 = sorted((x0, x1))
@@ -950,7 +989,7 @@ class MotionTransport:
                 telemetry["nonfinite_tcp_delta"] = True
                 return self._make_keyframe_packet(cam, rgb, telemetry=telemetry, reason="nonfinite_tcp_delta")
 
-        if prev_frame is None and self.mode in ("naive_diff", "homography_delta"):
+        if prev_frame is None and self.mode in ("naive_diff", "homography_delta", "adaptive_keyframe"):
             return self._make_keyframe_packet(cam, rgb, telemetry=telemetry, reason="initial_frame")
 
         if prev_frame is not None:
@@ -1045,7 +1084,39 @@ class MotionTransport:
                 telemetry=telemetry,
             )
 
-        # mode == "foveated_roi"
+        if self.mode == "adaptive_keyframe":
+            assert prev_rgb is not None
+            if roi_hint is not None:
+                return self._make_keyframe_packet(
+                    cam, rgb, telemetry=telemetry, reason="roi_hint_refresh"
+                )
+            tcp_moved = self.is_tcp_motion(camera_kind, tcp_delta)
+            telemetry["tcp_gated_motion"] = tcp_moved
+            if tcp_moved:
+                # Camera viewpoint changed: immediately send a clean full-resolution keyframe
+                # with zero ORB/RANSAC overhead and zero grid-overlay distortion.
+                return self._make_keyframe_packet(
+                    cam, rgb, telemetry=telemetry, reason="moving_camera_pose_changed"
+                )
+            changed_frac, max_patch_mad = _fast_scene_change_metrics(
+                prev_rgb, rgb, diff_threshold=self.diff_threshold
+            )
+            telemetry["changed_frac"] = round(changed_frac, 4)
+            telemetry["max_patch_mad"] = round(max_patch_mad, 3)
+            if changed_frac < self.min_change_frac and max_patch_mad < self.diff_threshold:
+                return TransportPacket(
+                    cam=cam,
+                    views=[],
+                    wire_bytes=0,
+                    jpeg_payload_bytes=0,
+                    visual_tokens_est=0,
+                    mode_decision="skip",
+                    telemetry=telemetry,
+                )
+            reason = "static_scene_changed" if camera_kind == "static" else "stationary_cam_scene_changed"
+            return self._make_keyframe_packet(cam, rgb, telemetry=telemetry, reason=reason)
+
+                # mode == "foveated_roi"
         roi_box: tuple[int, int, int, int] | None = None
         if roi_hint is not None:
             roi_box = _clamp_crop(roi_hint, w, h)

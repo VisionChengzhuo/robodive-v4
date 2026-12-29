@@ -116,6 +116,93 @@ def _extract_tcp_pose(session: Any) -> tuple[np.ndarray | None, np.ndarray | Non
     return None, None
 
 
+def _extract_tcp_poses_by_arm(session: Any) -> dict[str, tuple[np.ndarray, np.ndarray | None]]:
+    """Extract per-arm TCP poses (left/right/default) from HexaShell session host proprio/snap."""
+    poses: dict[str, tuple[np.ndarray, np.ndarray | None]] = {}
+    host = getattr(session, "host", None)
+    if host is None:
+        return poses
+    proprio = getattr(host, "proprio", None)
+    if isinstance(proprio, Mapping):
+        if proprio.get("tcp") is not None:
+            try:
+                tcp = np.asarray(proprio["tcp"], dtype=float)
+                if tcp.shape == (4, 4):
+                    poses["default"] = (tcp[:3, 3].copy(), tcp[:3, :3].copy())
+                else:
+                    flat = tcp.reshape(-1)
+                    if flat.size >= 3:
+                        poses["default"] = (flat[:3].copy(), flat[3:6].copy() if flat.size >= 6 else None)
+            except Exception:
+                pass
+        for arm_key in ("left", "right"):
+            arm_p = proprio.get(f"{arm_key}_tcp") or proprio.get(f"{arm_key}_ee_pose")
+            if arm_p is not None:
+                try:
+                    arr = np.asarray(arm_p, dtype=float)
+                    if arr.shape == (4, 4):
+                        poses[arm_key] = (arr[:3, 3].copy(), arr[:3, :3].copy())
+                    else:
+                        flat = arr.reshape(-1)
+                        if flat.size >= 3:
+                            poses[arm_key] = (flat[:3].copy(), flat[3:6].copy() if flat.size >= 6 else None)
+                except Exception:
+                    pass
+    snap = getattr(host, "snap", None)
+    state = getattr(snap, "state", None)
+    if isinstance(state, Mapping):
+        for key, val in state.items():
+            k_str = str(key).lower()
+            if k_str.endswith("_ee_pose"):
+                try:
+                    arr = np.asarray(val, dtype=float).reshape(-1)
+                    if arr.size >= 3:
+                        pose = (arr[:3].copy(), arr[3:6].copy() if arr.size >= 6 else None)
+                        if k_str.startswith("left"):
+                            poses.setdefault("left", pose)
+                        elif k_str.startswith("right"):
+                            poses.setdefault("right", pose)
+                        else:
+                            poses.setdefault("default", pose)
+                except Exception:
+                    pass
+    return poses
+
+
+def _compute_tcp_deltas_by_arm(
+    before: Mapping[str, tuple[np.ndarray, np.ndarray | None]],
+    after: Mapping[str, tuple[np.ndarray, np.ndarray | None]],
+) -> dict[str, tuple[float, float]]:
+    out: dict[str, tuple[float, float]] = {}
+    for arm, pose_b in before.items():
+        pose_a = after.get(arm)
+        if pose_a is not None:
+            d = _compute_tcp_delta(pose_b, pose_a)
+            if d is not None:
+                out[arm] = d
+    return out
+
+
+def _select_tcp_delta_for_cam(
+    cam: str,
+    deltas_by_arm: Mapping[str, tuple[float, float]] | None,
+    fallback_delta: tuple[float, float] | None,
+) -> tuple[float, float] | None:
+    if not deltas_by_arm:
+        return fallback_delta
+    low = str(cam or "").lower()
+    if "left" in low and "left" in deltas_by_arm:
+        return deltas_by_arm["left"]
+    if "right" in low and "right" in deltas_by_arm:
+        return deltas_by_arm["right"]
+    if "default" in deltas_by_arm:
+        return deltas_by_arm["default"]
+    # Conservative max across available arms for generic wrist camera
+    best_dp = max(d[0] for d in deltas_by_arm.values())
+    best_dr = max(d[1] for d in deltas_by_arm.values())
+    return (best_dp, best_dr)
+
+
 def _compute_tcp_delta(
     before: tuple[np.ndarray | None, np.ndarray | None],
     after: tuple[np.ndarray | None, np.ndarray | None],
@@ -735,6 +822,7 @@ class FlashCUAHexaShellAdapter:
         def wrapped_dispatch(name: str, args: tuple, kwargs: dict) -> Any:
             is_motion = name in _MOTION_DISPATCH_OPS
             tcp_before = _extract_tcp_pose(session) if is_motion else (None, None)
+            tcp_before_by_arm = _extract_tcp_poses_by_arm(session) if is_motion else {}
 
             # Stage-1 FlashCUA Duplex Overlap gated by ASTLookaheadPolicy:
             # only fire speculative tail prefill on safe transit/tail ops (block contact close / low-z / perception).
@@ -811,7 +899,15 @@ class FlashCUAHexaShellAdapter:
             if name in _PREENCODE_DISPATCH_OPS:
                 tcp_after = _extract_tcp_pose(session) if is_motion else (None, None)
                 tcp_delta = _compute_tcp_delta(tcp_before, tcp_after) if is_motion else None
-                adapter._on_post_dispatch(ep, state, name, tcp_delta=tcp_delta)
+                tcp_after_by_arm = _extract_tcp_poses_by_arm(session) if is_motion else {}
+                tcp_deltas_by_arm = _compute_tcp_deltas_by_arm(tcp_before_by_arm, tcp_after_by_arm) if is_motion else {}
+                adapter._on_post_dispatch(
+                    ep,
+                    state,
+                    name,
+                    tcp_delta=tcp_delta,
+                    tcp_deltas_by_arm=tcp_deltas_by_arm,
+                )
 
             # Code-as-Guard (L0-L3, <4 ms/frame CPU physical check after motion ops)
             if (
@@ -1062,6 +1158,7 @@ class FlashCUAHexaShellAdapter:
         op_name: str,
         *,
         tcp_delta: tuple[float, float] | None,
+        tcp_deltas_by_arm: Mapping[str, tuple[float, float]] | None = None,
     ) -> None:
         # 1. Start idle-time context compression asynchronously on a deep snapshot during motion idle windows.
         if (
@@ -1177,6 +1274,7 @@ class FlashCUAHexaShellAdapter:
             state,
             latest_map,
             tcp_delta=tcp_delta,
+            tcp_deltas_by_arm=tcp_deltas_by_arm,
             step_id=cur_step,
         )
 
@@ -1187,6 +1285,7 @@ class FlashCUAHexaShellAdapter:
         latest_map: Mapping[Any, Any],
         *,
         tcp_delta: tuple[float, float] | None = None,
+        tcp_deltas_by_arm: Mapping[str, tuple[float, float]] | None = None,
         step_id: int | str | None = None,
     ) -> None:
         if state.motion_transport is None:
@@ -1201,11 +1300,12 @@ class FlashCUAHexaShellAdapter:
             return
 
         def _bg_prepare_cam(cam_name: str, frame_arr: np.ndarray) -> None:
+            cam_tcp_delta = _select_tcp_delta_for_cam(cam_name, tcp_deltas_by_arm, tcp_delta)
             pkt = self._preencode_camera_frame(
                 state,
                 cam_name,
                 frame_arr,
-                tcp_delta=tcp_delta,
+                tcp_delta=cam_tcp_delta,
                 step_id=step_id,
             )
             mgr = state.warmup_manager

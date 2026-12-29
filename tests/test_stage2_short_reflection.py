@@ -76,3 +76,45 @@ def test_classify_guard_abort_and_perception_miss() -> None:
         dual_arm=True,
     )
     assert r.startswith("<reflect>grasp slipped;") and "dz=-8mm" in r
+
+
+def test_failed_prefix_loss_mask_and_tier2_dagger_slicer(tmp_path: Path) -> None:
+    import json
+    from scripts.build_stage2_short_reflection_data import mine_rollout_dagger_reflections
+
+    ep_dir = tmp_path / "ep_recover_01"
+    ep_dir.mkdir()
+    (ep_dir / "result.json").write_text(json.dumps({"success": True}), encoding="utf-8")
+    (ep_dir / "flashcua_telemetry.json").write_text(
+        json.dumps({"guard": {"guard_aborts_total": 1}}), encoding="utf-8"
+    )
+    transcript = {
+        "messages": [
+            {"role": "system", "content": "Role: Real-time Robot-Use Agent."},
+            {"role": "user", "content": "Pick up the red cup."},
+            {
+                "role": "assistant",
+                "content": "<state>t=0; phase=grasp; hold=0,0; ok=1; budget=fast</state>\n«goto!right,0.20,-0.20,0.78 > grip!right,0»",
+            },
+            {
+                "role": "user",
+                "content": "CodeAsGuard L1a_slip triggered: gripper slipped out",
+            },
+            {
+                "role": "assistant",
+                "content": "<state>t=1; phase=recover; hold=0,0; ok=0; budget=deep</state>\n«goto!right,0.20,-0.20,0.772 > grip!right,0»",
+            },
+        ]
+    }
+    (ep_dir / "transcript.json").write_text(json.dumps(transcript), encoding="utf-8")
+
+    dst = tmp_path / "stage2_dagger.jsonl"
+    summary = mine_rollout_dagger_reflections([tmp_path], dst, dual_arm=True)
+    assert summary["dagger_recovery_records"] == 1
+    rec = json.loads(dst.read_text(encoding="utf-8").strip())
+    assert rec["meta"]["mask_failed_prefix_value"] == -100
+    assert rec["meta"]["failed_turn_indices"] == [2]
+    assert rec["meta"]["supervised_turn_indices"] == [4]
+    assert rec["messages"][2]["loss_mask"] == 0
+    assert rec["messages"][4]["loss_mask"] == 1
+    assert "<reflect>grasp slipped;" in rec["messages"][4]["content"]
