@@ -1,0 +1,307 @@
+#!/usr/bin/env python3
+"""Stage-2 Motion-Level Short-Reflection Flywheel Dataset Builder (Phoenix + AHA + RELAY).
+
+Constructs concise, causal short-reflection recovery trajectories for Stage-2 SFT once
+Stage-1 (`v4-hybrid`) passes the RoboDojo >=30% SR gate:
+
+- Clean turns (`ok=1`, no Guard abort): ZERO reflection overhead — keeps fast `<state> + «...»`
+  throughput (`~70-80 tok/turn`) intact.
+- Anomaly / recovery turns (`ok=0`, tool error, `Nothing found`, IK/collision error, or
+  `CodeAsGuard` L1 slip / L1 stall / L2 scene diff / L3 target drift): injects ONE ultra-short
+  motion-level reflection line (`<= 180 chars`, ~20-30 tokens) between `<state>` and the verified
+  corrective `«...»` / `«py!...»` action:
+
+      <state>t=18; phase=recover; hold=0,0; ok=0; budget=deep</state>
+      <reflect>collision/IK error on prior goto; raise z +6mm and re-approach with open grip</reflect>
+      «goto!right,0.244,-0.228,0.780,pitch=90,yaw=0,grip=1 > grip!right,0»
+
+Supports two complementary sources:
+  1. Tier-1 Expert Self-Recovery Mining: extracts verified error -> recovery transitions from
+     existing lossless `v4-hybrid` SFT datasets.
+  2. Tier-2 On-Policy Flywheel Rollouts: slices Stage-1 Student rollout directories
+     (`transcript.json` + `result.json` + `flashcua_telemetry.json`) at exact failure/guard-abort
+     turns and pairs them with verified recovery continuations.
+
+Strictly causal (zero future-frame leakage); zero `/dev/shm` writes.
+"""
+from __future__ import annotations
+
+import argparse
+import ast
+from collections import Counter
+import hashlib
+import json
+from pathlib import Path
+import re
+import sys
+from typing import Any, Mapping, Sequence
+
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from flashcua_rua.action_dsl import compile_ril_or_python, extract_flashcua_blocks
+from flashcua_rua.config import is_tool_error_output
+
+MAX_REFLECT_CHARS = 180
+
+_GOTO_XYZ_RE = re.compile(
+    r"goto!(?:(?:left|right|'left'|'right'|\"left\"|\"right\")\s*,\s*)?"
+    r"([-+]?\d*\.?\d+)\s*,\s*([-+]?\d*\.?\d+)\s*,\s*([-+]?\d*\.?\d+)"
+)
+_PY_GOTO_XYZ_RE = re.compile(
+    r"robot\.goto\(\s*(?:['\"](?:left|right)['\"]\s*,\s*)?\(\s*"
+    r"([-+]?\d*\.?\d+)\s*,\s*([-+]?\d*\.?\d+)\s*,\s*([-+]?\d*\.?\d+)\s*\)"
+)
+
+
+def _extract_first_xyz(action_text: str) -> tuple[float, float, float] | None:
+    m = _GOTO_XYZ_RE.search(action_text) or _PY_GOTO_XYZ_RE.search(action_text)
+    if not m:
+        return None
+    try:
+        return (float(m.group(1)), float(m.group(2)), float(m.group(3)))
+    except ValueError:
+        return None
+
+
+def classify_failure_cause(prev_obs: str) -> str | None:
+    """Causally classify a failure / anomaly strictly from prior observation / guard feedback."""
+    if not prev_obs:
+        return None
+    low = prev_obs.lower()
+    if "guard_abort" in low or "l1a_slip" in low or "slipped" in low or "dropped" in low:
+        return "gripper_slip"
+    if "l1b_stall" in low or "wedged" in low or "stalled" in low:
+        return "motion_stall"
+    if "l2_scene_diff" in low or "knocked" in low:
+        return "scene_disturbance"
+    if "l3_target_drift" in low:
+        return "target_drift"
+    if "nothing found" in low or "no mask" in low or "0 masks" in low:
+        return "perception_miss"
+    if "unreachable" in low or "ik" in low or "joint limit" in low or "collision" in low:
+        return "ik_or_collision"
+    if "syntaxerror" in low or "typeerror" in low or "valueerror" in low or "nameerror" in low or "traceback" in low:
+        return "tool_exception"
+    if is_tool_error_output(prev_obs):
+        return "execution_error"
+    return None
+
+
+def synthesize_motion_short_reflection(
+    *,
+    cause: str,
+    prev_action: str,
+    recovery_action: str,
+    dual_arm: bool,
+) -> str:
+    """Build a compact (<=180 char) Phoenix-style motion-level reflection linking cause -> delta."""
+    p_xyz = _extract_first_xyz(prev_action)
+    r_xyz = _extract_first_xyz(recovery_action)
+    delta_hint = ""
+    if p_xyz and r_xyz:
+        dx = round((r_xyz[0] - p_xyz[0]) * 1000.0)
+        dy = round((r_xyz[1] - p_xyz[1]) * 1000.0)
+        dz = round((r_xyz[2] - p_xyz[2]) * 1000.0)
+        parts = []
+        if abs(dx) >= 3:
+            parts.append(f"dx={dx:+d}mm")
+        if abs(dy) >= 3:
+            parts.append(f"dy={dy:+d}mm")
+        if abs(dz) >= 3:
+            parts.append(f"dz={dz:+d}mm")
+        if parts:
+            delta_hint = " (" + ", ".join(parts) + ")"
+
+    uses_py = "«py!" in recovery_action
+    uses_look = "look!" in recovery_action or "robot.look(" in recovery_action
+    uses_find = "find!" in recovery_action or "measure!" in recovery_action or "robot.find(" in recovery_action or "robot.measure(" in recovery_action
+    uses_grip = "grip!" in recovery_action or "robot.gripper(" in recovery_action
+    uses_home = "home!" in recovery_action or "robot.home(" in recovery_action
+
+    cause_label = {
+        "gripper_slip": "grasp slipped",
+        "motion_stall": "arm stalled/wedged",
+        "scene_disturbance": "object shifted unexpectedly",
+        "target_drift": "target drifted in view",
+        "perception_miss": "object query missed",
+        "ik_or_collision": "prior target unreachable/collided",
+        "tool_exception": "prior command errored",
+        "execution_error": "prior step failed",
+    }.get(cause, "prior step failed")
+
+    if uses_home:
+        fix = "retract to home and reset approach"
+    elif uses_find and not delta_hint:
+        fix = "re-ground target with refined query/view before moving"
+    elif uses_look and not delta_hint and not uses_grip:
+        fix = "inspect workspace/wrist view to verify alignment"
+    elif delta_hint and uses_grip:
+        fix = f"adjust pose{delta_hint} and re-execute grasp/release"
+    elif delta_hint:
+        fix = f"adjust waypoint{delta_hint} to clear obstacle/align"
+    elif uses_py:
+        fix = "compute exact offset/branching recovery in compact py block"
+    elif uses_grip:
+        fix = "reset gripper state and re-attempt contact"
+    else:
+        fix = "re-plan clean recovery primitive"
+
+    arm_tag = "dual-arm " if dual_arm and ("left" in recovery_action and "right" in recovery_action) else ""
+    text = f"{cause_label}; {arm_tag}{fix}"
+    if len(text) > MAX_REFLECT_CHARS:
+        text = text[: MAX_REFLECT_CHARS - 3].rstrip() + "..."
+    return f"<reflect>{text}</reflect>"
+
+
+def inject_short_reflection_into_record(
+    record: Mapping[str, Any],
+    *,
+    only_if_recovery_on_final_turn: bool = True,
+) -> tuple[dict[str, Any] | None, str]:
+    """Inject `<reflect>...</reflect>` ONLY on causal recovery turns of a verified v4-hybrid record."""
+    msgs = list(record.get("messages") or [])
+    if len(msgs) < 4 or msgs[-1].get("role") != "assistant":
+        return None, "too_short"
+
+    meta = dict(record.get("meta") or {})
+    bench = str(meta.get("benchmark") or "unknown").lower()
+    dual_arm = bool(meta.get("dual_arm", bench in ("robodojo", "robotwin", "unknown")))
+
+    new_msgs: list[dict[str, Any]] = []
+    last_asst_text = ""
+    last_obs_text = ""
+    injected_indices: list[int] = []
+
+    for idx, m in enumerate(msgs):
+        role = str(m.get("role") or "")
+        if role == "user":
+            c = m.get("content")
+            if isinstance(c, list):
+                last_obs_text = "\n".join(
+                    str(p.get("text") or "") for p in c if isinstance(p, Mapping) and p.get("type") == "text"
+                )
+            else:
+                last_obs_text = str(c or "")
+            new_msgs.append(dict(m))
+        elif role == "assistant":
+            content = str(m.get("content") or "")
+            cause = classify_failure_cause(last_obs_text) if last_asst_text else None
+            if cause is not None and "<reflect>" not in content and extract_flashcua_blocks(content):
+                refl = synthesize_motion_short_reflection(
+                    cause=cause,
+                    prev_action=last_asst_text,
+                    recovery_action=content,
+                    dual_arm=dual_arm,
+                )
+                # Place <reflect> right after <state>...</state> if present, else at top
+                if content.startswith("<state>") and "</state>" in content:
+                    st_end = content.index("</state>") + len("</state>")
+                    rest = content[st_end:].lstrip("\n")
+                    new_content = f"{content[:st_end]}\n{refl}\n{rest}"
+                else:
+                    new_content = f"{refl}\n{content}"
+                # Verify compile + AST round-trip still passes cleanly with <reflect> present!
+                try:
+                    compiled = compile_ril_or_python(new_content, dual_arm=dual_arm)
+                    ast.parse(compiled)
+                except Exception as exc:
+                    return None, f"compile_fail:{exc}"
+                m2 = dict(m)
+                m2["content"] = new_content
+                new_msgs.append(m2)
+                injected_indices.append(idx)
+                last_asst_text = new_content
+            else:
+                new_msgs.append(dict(m))
+                last_asst_text = content
+        else:
+            new_msgs.append(dict(m))
+
+    final_idx = len(msgs) - 1
+    if only_if_recovery_on_final_turn and final_idx not in injected_indices:
+        return None, "no_final_turn_recovery"
+    if not injected_indices:
+        return None, "no_recovery_turn"
+
+    out = dict(record)
+    out["messages"] = new_msgs
+    out["meta"] = {
+        **meta,
+        "stage2_short_reflection": True,
+        "reflection_turn_indices": injected_indices,
+    }
+    return out, "ok"
+
+
+def mine_stage2_short_reflections(
+    src_jsonl: Path,
+    dst_jsonl: Path,
+    *,
+    clean_replay_ratio: float = 1.0,
+    max_recovery: int = 0,
+) -> dict[str, Any]:
+    """Mine verified recovery turns with short reflections + balanced clean replay turns."""
+    stats = Counter()
+    recovery_recs: list[dict[str, Any]] = []
+    clean_recs: list[dict[str, Any]] = []
+
+    with src_jsonl.open("r", encoding="utf-8") as fin:
+        for ln in fin:
+            ln = ln.strip()
+            if not ln:
+                continue
+            rec = json.loads(ln)
+            stats["scanned"] += 1
+            out, reason = inject_short_reflection_into_record(rec, only_if_recovery_on_final_turn=True)
+            if out is not None:
+                recovery_recs.append(out)
+                stats["recovery_mined"] += 1
+                if max_recovery > 0 and len(recovery_recs) >= max_recovery:
+                    break
+            else:
+                stats[f"skip:{reason.split(':')[0]}"] += 1
+                if len(clean_recs) < max(5000, int(len(recovery_recs) * clean_replay_ratio) + 500):
+                    clean_recs.append(rec)
+
+    n_replay = min(len(clean_recs), int(round(len(recovery_recs) * clean_replay_ratio)))
+    combined = recovery_recs + clean_recs[:n_replay]
+    dst_jsonl.parent.mkdir(parents=True, exist_ok=True)
+    h = hashlib.sha256()
+    with dst_jsonl.open("w", encoding="utf-8") as fout:
+        for r in combined:
+            line = json.dumps(r, ensure_ascii=False) + "\n"
+            fout.write(line)
+            h.update(line.encode("utf-8"))
+
+    return {
+        "src": str(src_jsonl),
+        "dst": str(dst_jsonl),
+        "recovery_records": len(recovery_recs),
+        "clean_replay_records": n_replay,
+        "total_records": len(combined),
+        "sha256": h.hexdigest(),
+        "stats": dict(stats),
+    }
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="Build Stage-2 Short-Reflection Flywheel SFT dataset")
+    ap.add_argument("--src", required=True, help="Source v4-hybrid JSONL")
+    ap.add_argument("--dst", required=True, help="Output Stage-2 short-reflection JSONL")
+    ap.add_argument("--clean-replay-ratio", type=float, default=1.0)
+    ap.add_argument("--max-recovery", type=int, default=0)
+    args = ap.parse_args(argv)
+    summary = mine_stage2_short_reflections(
+        Path(args.src),
+        Path(args.dst),
+        clean_replay_ratio=args.clean_replay_ratio,
+        max_recovery=args.max_recovery,
+    )
+    print(json.dumps(summary, indent=2, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

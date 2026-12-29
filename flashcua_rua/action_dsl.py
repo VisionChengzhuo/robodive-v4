@@ -355,9 +355,10 @@ def _strip_tagged_block_outside_strings(text: str, tag: str) -> str:
 
 
 def _strip_think_tags_outside_strings(text: str) -> str:
-    """Strip <think>...</think> and <state>...</state> outside Python strings/comments."""
+    """Strip <think>...</think>, <state>...</state>, and <reflect>...</reflect> outside strings/comments."""
     stripped = _strip_tagged_block_outside_strings(text, "think")
-    return _strip_tagged_block_outside_strings(stripped, "state")
+    stripped = _strip_tagged_block_outside_strings(stripped, "state")
+    return _strip_tagged_block_outside_strings(stripped, "reflect")
 
 
 def _scan_flashcua_blocks_stateful(

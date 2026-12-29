@@ -200,3 +200,30 @@ Machine-verified summaries: [`results/v4/h200_v3_full_lp2_24_e3_noduplex_summary
 Machine-verified summaries: [`results/v4/5kpro_v3_lora16_lp2_24_noduplex_summary.json`](../results/v4/5kpro_v3_lora16_lp2_24_noduplex_summary.json), [`results/v4/5kpro_v3_lora16_lp2_24_duplex_summary.json`](../results/v4/5kpro_v3_lora16_lp2_24_duplex_summary.json).  
 Example trajectories: [`examples/trajectories/qwen38_v3_duplex/README.md`](../examples/trajectories/qwen38_v3_duplex/README.md).  
 Full architecture & absorbed methods (FlashCUA / Ora-Omni / FastVLA / Yinhe `Galbot-RUA` harness concepts): [`docs/ARCHITECTURE_AND_ABSORBED_METHODS.md`](ARCHITECTURE_AND_ABSORBED_METHODS.md).
+
+---
+
+## 5. Large-Scale Paired `n=96` Harness Upgrade (`ASTLookahead + CodeAsGuard + TriSpeedBrainRouter`) & Lossless `v4-hybrid` Protocol (2026-12-29)
+
+### 5.1 Large-Scale `LIBERO-Pro2` `n=96` Paired Evaluation on KML `5kpro` (`v3 LoRA16+MTP`, `6×TP1`, `workers=6`)
+
+Evaluated on the full stratified 96-episode benchmark (`liberopro2_official_96ep_stratified.json`) holding weights fixed (`q38_fc_v3_lora16_mtp`, `bf16_mtp`, `raw_flashcua_no_tools`) to isolate the impact of the upgraded harness (`--duplex-tail-prefill --ast-lookahead --code-as-guard --tri-speed-router`):
+
+| Metric (`liberopro2_official_96ep_stratified.json`) | **CTRL (`no duplex/lookahead/guard/router`)** | **UPGRADED (`Duplex + ASTLookahead + CodeAsGuard + TriSpeedRouter`)** | **Delta** |
+|---|---:|---:|---|
+| Coverage | **`96 / 96` (`100.0%`)** | **`95 / 96` (`99.0%`)** | `1` missing ep (`libero_object_t1_S12`) |
+| **Overall Success Rate** | `18.75% (18 / 96)` | **`24.21% (23 / 95)`** | **`+5.46 pp` (`+29.1%` relative)** |
+| **Success Wall (s)** | **`33.74 s`** (`7.10×` vs `239.5 s`) | **`39.06 s`** (`6.13×` vs `239.5 s`) | `+5.32 s` (dynamic thinking on hard turns) |
+| **Mean / Median Wall (s)** | `65.09 s` / `46.05 s` | `94.40 s` / `63.70 s` | `+29.31 s` (from `medium` thinking escalations) |
+| **Mean TTFT (s)** | `0.921 s` | `1.123 s` | `+0.202 s` |
+| **Mean Completion Tok / Ep** | `858.8` | `1,222.2` | `+363.4 tok` (`315` router escalations) |
+| **Guard / Lookahead Telemetry** | — | `CodeAsGuard 0.004 ms CPU med / 128 aborts`; `Lookahead allow=873 / block=177` | Live `<4 ms` zero-LLM safety abort |
+
+Machine-verified summaries: [`results/v4/5kpro_v3_lora16_lp2_96_ctrl_summary.json`](../results/v4/5kpro_v3_lora16_lp2_96_ctrl_summary.json), [`results/v4/5kpro_v3_lora16_lp2_96_guard_router_summary.json`](../results/v4/5kpro_v3_lora16_lp2_96_guard_router_summary.json).
+
+### 5.2 Fixing the `58.3%–82.4%` Filter Drop Bias (`v4-hybrid` Lossless Two-Tier Protocol) & Stage-2 `<reflect>` Builder
+
+- **Root Cause Identified**: Pure narrow DSL decompilation in `v3` dropped `58.3%` of `Fast-RUA-SFT-Action` (`19,771` records) and up to `82.4%` of complex multi-step RoboDojo trajectories — selectively discarding branching (`if/else`), spatial coordinate math, and `try/except` failure-recovery episodes.
+- **Zero-Vocab Fix (`v4-hybrid`)**: Added 5 high-frequency primitives (`camera!`, `to_pixel!`, `drive! about=...`, `push_arc!`, `rim_pick!`) plus the lossless `«py!\n...\n»` escape hatch (`flashcua_rua/action_dsl.py`, `scripts/build_flashcua_sft_data.py --hybrid-py-escape`).
+  - **Empirical Retention**: `Fast-RUA-SFT-Action` **`41.7% -> 99.64%` (`29,483 / 29,591`)**, `val.jsonl` **`100.00%` (`298 / 298`)**; ~`77.5%` of turns remain ultra-compact `«...»` DSL while ~`22.5%` complex branching/math/recovery turns are preserved losslessly inside `«py!...»`.
+  - **Stage-2 Motion-Level Short Reflection (`scripts/build_stage2_short_reflection_data.py`)**: Grounded in `Phoenix (CVPR 2025)` & `AHA (ICLR 2025)`, injects compact `<reflect>cause -> delta_xyz</reflect>` (`<=180` chars / `~25 tok`) strictly on error or `CodeAsGuard`-abort turns (zero overhead on clean turns) so the model recovers without heavy `medium` thinking token cost.
