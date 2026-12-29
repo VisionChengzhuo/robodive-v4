@@ -52,6 +52,12 @@ from ..motion_transport import (
 )
 from concurrent.futures import Future, ThreadPoolExecutor
 from ..duplex_runtime import DuplexTelemetry, TailPrefillOverlap
+from ..guard_and_router import (
+    ASTLookaheadPolicy,
+    CodeAsGuard,
+    EpochController,
+    TriSpeedBrainRouter,
+)
 from ..stream_pipeline import CumulativeRILCompiler, StreamPipeline, StreamTurnResult
 from ..vision_cache import AsyncVisionWarmupManager, PreEncodeCache, compute_frame_hash
 
@@ -209,6 +215,9 @@ class EpisodeTelemetry:
     vision_cache_stats: dict[str, Any] = field(default_factory=dict)
     vision_warmup_stats: dict[str, Any] = field(default_factory=dict)
     duplex_stats: dict[str, Any] = field(default_factory=dict)
+    lookahead_stats: dict[str, Any] = field(default_factory=dict)
+    guard_stats: dict[str, Any] = field(default_factory=dict)
+    brain_router_stats: dict[str, Any] = field(default_factory=dict)
     cached_tokens_total: int = 0
     prompt_tokens_total: int = 0
     completion_tokens_total: int = 0
@@ -293,6 +302,9 @@ class EpisodeTelemetry:
             "vision_cache": dict(self.vision_cache_stats),
             "vision_warmup": dict(self.vision_warmup_stats),
             "duplex": dict(self.duplex_stats),
+            "lookahead": dict(self.lookahead_stats),
+            "guard": dict(self.guard_stats),
+            "brain_router": dict(self.brain_router_stats),
             "stage_timings_s": {
                 "sim_dispatch_s": round(sum(self.sim_dispatch_s), 4),
                 "sam3_s": round(sum(self.sam3_s), 4),
@@ -352,6 +364,12 @@ class _EpisodeRuntimeState:
     frames_hooked: bool = False
     conv_hooked: bool = False
     duplex_telemetry: DuplexTelemetry = field(default_factory=DuplexTelemetry)
+    lookahead_policy: ASTLookaheadPolicy | None = None
+    epoch_ctrl: EpochController | None = None
+    code_as_guard: CodeAsGuard | None = None
+    brain_router: TriSpeedBrainRouter | None = None
+    last_tool_output: str = ""
+    last_guard_aborted: bool = False
     motion_dur_ema_s: float = 0.0
     preencode_executor: ThreadPoolExecutor | None = None
     pending_preencode_futures: list[Future[Any]] = field(default_factory=list)
@@ -433,6 +451,15 @@ class FlashCUAHexaShellAdapter:
                 if self._is_upstream_baseline()
                 else ThreadPoolExecutor(max_workers=2, thread_name_prefix="flashcua-preenc")
             )
+            epoch_ctrl = EpochController()
+            lookahead_policy = ASTLookaheadPolicy(dual_arm=self.cfg.dual_arm)
+            code_as_guard = CodeAsGuard(epoch_ctrl=epoch_ctrl)
+            brain_router = TriSpeedBrainRouter(
+                base_mode="off" if self.cfg.thinking_mode in ("off", "adaptive_turn1") else self.cfg.thinking_mode,
+                turn0_mode="low" if self.cfg.thinking_mode == "adaptive_turn1" else "off",
+                recovery_mode="low",
+                deep_recovery_mode="medium",
+            )
             state = _EpisodeRuntimeState(
                 cfg=self.cfg,
                 telemetry=telemetry,
@@ -440,6 +467,10 @@ class FlashCUAHexaShellAdapter:
                 motion_transport=mt,
                 preencode_cache=pec,
                 ep_ref=ep,
+                lookahead_policy=lookahead_policy,
+                epoch_ctrl=epoch_ctrl,
+                code_as_guard=code_as_guard,
+                brain_router=brain_router,
                 preencode_executor=preencode_exec,
                 warmup_manager=warmup_mgr,
             )
@@ -705,13 +736,24 @@ class FlashCUAHexaShellAdapter:
             is_motion = name in _MOTION_DISPATCH_OPS
             tcp_before = _extract_tcp_pose(session) if is_motion else (None, None)
 
-            # Stage-1 FlashCUA Duplex Overlap: while robot motion executes, asynchronously
-            # warm up the vLLM KV prefix cache on the current conversation prefix without
-            # racing the single-threaded simulator RPC socket.
+            # Stage-1 FlashCUA Duplex Overlap gated by ASTLookaheadPolicy:
+            # only fire speculative tail prefill on safe transit/tail ops (block contact close / low-z / perception).
             tail_timer: threading.Timer | None = None
             motion_done = threading.Event()
+            lookahead_ok = True
             if (
                 is_motion
+                and getattr(state.cfg, "duplex_tail_prefill", False)
+                and getattr(state.cfg, "ast_lookahead", True)
+                and state.lookahead_policy is not None
+            ):
+                cooldown = bool(state.epoch_ctrl is not None and state.epoch_ctrl.in_cooldown)
+                dec = state.lookahead_policy.evaluate_dispatch(name, args, kwargs, cooldown_active=cooldown)
+                lookahead_ok = dec.allowed
+                state.telemetry.lookahead_stats = state.lookahead_policy.stats.to_dict()
+            if (
+                is_motion
+                and lookahead_ok
                 and getattr(state.cfg, "duplex_tail_prefill", False)
                 and getattr(ep, "conv", None) is not None
                 and state.warmup_manager is not None
@@ -770,6 +812,50 @@ class FlashCUAHexaShellAdapter:
                 tcp_after = _extract_tcp_pose(session) if is_motion else (None, None)
                 tcp_delta = _compute_tcp_delta(tcp_before, tcp_after) if is_motion else None
                 adapter._on_post_dispatch(ep, state, name, tcp_delta=tcp_delta)
+
+            # Code-as-Guard (L0-L3, <4 ms/frame CPU physical check after motion ops)
+            if (
+                is_motion
+                and getattr(state.cfg, "code_as_guard", False)
+                and state.code_as_guard is not None
+            ):
+                try:
+                    res_s = str(res or "")
+                    if res_s:
+                        state.last_tool_output = (state.last_tool_output + "\n" + res_s)[-2000:]
+                    blocked_flag = bool(getattr(res, "blocked", False)) or ("BLOCKED" in res_s)
+                    hold_map: dict[str, bool] = {}
+                    raw_hold = getattr(res, "holding", None)
+                    if isinstance(raw_hold, bool):
+                        arm_name = str(kwargs.get("arm") or (args[0] if args and isinstance(args[0], str) else "arm"))
+                        hold_map[arm_name] = raw_hold
+                    elif "(holding)" in res_s.lower():
+                        hold_map["arm"] = True
+                    elif "slipped out" in res_s.lower() or "closed fully" in res_s.lower():
+                        hold_map["arm"] = False
+                    cmd_open: list[str] = []
+                    if name in ("gripper", "grip"):
+                        open_v = kwargs.get("opening", args[1] if len(args) >= 2 else (args[0] if args else None))
+                        if str(open_v).strip().lower() in ("1", "1.0", "open", "'open'", '"open"'):
+                            cmd_open.append(str(kwargs.get("arm") or (args[0] if args and isinstance(args[0], str) else "arm")))
+                    actual_mm: float | None = None
+                    if tcp_delta is not None and tcp_delta[0] is not None:
+                        actual_mm = float(tcp_delta[0]) * 1000.0
+                    latest_frame = next(iter(state.prev_frames.values()), None) if state.prev_frames else None
+                    verdict = state.code_as_guard.check_step(
+                        holding_by_arm=hold_map or None,
+                        commanded_open_arms=cmd_open,
+                        actual_dist_mm=actual_mm,
+                        blocked=blocked_flag,
+                        frame_rgb=latest_frame,
+                        stage_hint=f"{name} {res_s[:120]}",
+                    )
+                    if verdict.triggered:
+                        state.last_guard_aborted = True
+                        state.turn_had_error = True
+                    state.telemetry.guard_stats = state.code_as_guard.stats_dict()
+                except Exception:
+                    pass
 
             return res
 
@@ -1906,11 +1992,31 @@ class FlashCUAHexaShellAdapter:
             return "retry"
 
         state.current_turn = int(getattr(ep, "turns", 0)) + 1
-        enable_thinking, effort = resolve_turn_thinking(
-            state.cfg,
-            state.current_turn,
-            escalated=state.escalated_next_turn,
-        )
+        if getattr(state.cfg, "tri_speed_router", False) and state.brain_router is not None:
+            dl = getattr(ep, "deadline", None)
+            rem_s = (float(dl) - time.monotonic()) if isinstance(dl, (int, float)) else None
+            rdec = state.brain_router.route(
+                turn=state.current_turn - 1,
+                last_tool_output=state.last_tool_output,
+                had_error=bool(state.turn_had_error or state.escalated_next_turn),
+                guard_aborted=state.last_guard_aborted,
+                remaining_budget_s=rem_s,
+            )
+            if rdec.thinking_mode == "off":
+                enable_thinking, effort = False, None
+            elif rdec.thinking_mode == "medium":
+                enable_thinking, effort = True, "medium"
+            else:
+                enable_thinking, effort = True, "low"
+            state.telemetry.brain_router_stats = state.brain_router.stats_dict()
+            state.last_tool_output = ""
+            state.last_guard_aborted = False
+        else:
+            enable_thinking, effort = resolve_turn_thinking(
+                state.cfg,
+                state.current_turn,
+                escalated=state.escalated_next_turn,
+            )
         self._set_gateway_thinking(ep.gateway, enable_thinking, effort)
         return "ready"
 
@@ -2635,10 +2741,12 @@ class FlashCUAHexaShellAdapter:
         return res
 
     def _update_retry_escalation(self, state: _EpisodeRuntimeState) -> None:
+        if state.epoch_ctrl is not None and not state.turn_had_error and not state.last_guard_aborted:
+            state.epoch_ctrl.on_clean_turn()
         if state.cfg.thinking_mode not in ("off", "adaptive_turn1"):
             state.escalated_next_turn = False
             return
-        if state.turn_had_error:
+        if state.turn_had_error or state.last_guard_aborted:
             state.escalated_next_turn = True
             state.telemetry.adaptive_escalations += 1
         else:

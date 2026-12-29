@@ -57,6 +57,10 @@ _METHOD_TO_PRIMITIVE: Mapping[str, str] = {
     "state": "state",
     "arc": "arc",
     "drive": "drive",
+    "camera": "camera",
+    "to_pixel": "to_pixel",
+    "push_arc": "push_arc",
+    "rim_pick": "rim_pick",
 }
 
 _DROPPABLE_PRINT_ATTRS = frozenset({"task"})
@@ -1080,12 +1084,48 @@ def _extract_assistant_code(msg: Mapping[str, Any]) -> tuple[str | None, bool, s
     return code, False, "python"
 
 
+def _wrap_hybrid_py_escape(code: str, *, dual_arm: bool) -> tuple[str | None, list[str], str]:
+    """Losslessly wrap complex Python (branching/math/recovery) in «py!...» and round-trip verify."""
+    cleaned = (code or "").strip()
+    if not cleaned:
+        return None, [], "empty_code"
+    try:
+        ast.parse(cleaned)
+    except SyntaxError as exc:
+        return None, [], f"py_syntax_err:{exc.msg}"
+    if "»" in cleaned:
+        # Rare guillemet inside comment/string: sanitize to ASCII `>>` and re-parse
+        sanitized = cleaned.replace("»", ">>")
+        try:
+            ast.parse(sanitized)
+            cleaned = sanitized
+        except SyntaxError:
+            return None, [], "guillemet_in_code"
+    fc_text = f"«py!\n{cleaned}\n»"
+    try:
+        compiled = compile_ril_or_python(fc_text, dual_arm=dual_arm)
+        ast.parse(compiled)
+    except Exception as exc:
+        return None, [], f"py_escape_roundtrip_err:{exc}"
+    # Infer coarse action class for causal <state> header without future leakage
+    prims = ["py"]
+    low = cleaned.lower()
+    if "robot.gripper(" in low:
+        prims.append("grip")
+    elif "robot.goto(" in low or "robot.both(" in low or "robot.arc(" in low or "robot.drive(" in low or "robot.push_arc(" in low or "robot.rim_pick(" in low:
+        prims.append("goto")
+    elif "robot.wait(" in low:
+        prims.append("wait")
+    return fc_text, prims, ""
+
+
 def convert_record(
     record: Mapping[str, Any],
     *,
     include_state_header: bool = True,
     require_all_history_converted: bool = True,
     allowed_benchmarks: frozenset[str] | None = None,
+    hybrid_py_escape: bool = False,
 ) -> tuple[dict[str, Any] | None, str, dict[str, Any]]:
     """Convert one multi-turn JSONL SFT record into FlashCUA-RUA `tools=[]` format."""
     meta = dict(record.get("meta") or {})
@@ -1200,11 +1240,20 @@ def convert_record(
                     pending_bindings=pending_bindings,
                 )
                 if not dec.ok:
-                    if require_all_history_converted:
-                        return None, f"decompile:{dec.reason}", {}
-                    return None, f"decompile_partial:{dec.reason}", {}
-                fc_text = dec.flashcua
-                cur_prims = dec.primitives
+                    if hybrid_py_escape:
+                        esc_fc, esc_prims, esc_err = _wrap_hybrid_py_escape(code, dual_arm=dual_arm)
+                        if esc_fc is not None:
+                            fc_text = esc_fc
+                            cur_prims = esc_prims
+                        else:
+                            return None, f"hybrid_py_fail:{esc_err}", {}
+                    else:
+                        if require_all_history_converted:
+                            return None, f"decompile:{dec.reason}", {}
+                        return None, f"decompile_partial:{dec.reason}", {}
+                else:
+                    fc_text = dec.flashcua
+                    cur_prims = dec.primitives
             fc_action_chars_total += len(fc_text)
             if include_state_header:
                 hdr = build_causal_state_header(
@@ -1275,6 +1324,7 @@ def process_split(
     include_state_header: bool,
     allowed_benchmarks: frozenset[str] | None,
     max_records: int = 0,
+    hybrid_py_escape: bool = False,
 ) -> dict[str, Any]:
     reasons = Counter()
     benches = Counter()
@@ -1309,6 +1359,7 @@ def process_split(
                         rec,
                         include_state_header=include_state_header,
                         allowed_benchmarks=allowed_benchmarks,
+                        hybrid_py_escape=hybrid_py_escape,
                     )
                     reasons[reason] += 1
                     if out_rec is not None:

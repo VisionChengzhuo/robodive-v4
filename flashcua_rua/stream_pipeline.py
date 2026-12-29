@@ -353,6 +353,7 @@ class IncrementalToolArgsParser:
         self._fc_buf = ""
         self._fc_in_str: str | None = None
         self._fc_bs = False
+        self._fc_in_comment = False
         self._fc_depth = 0
         self._midblock_flags: list[bool] = []
         self.ambiguous_code_args: bool = False
@@ -707,10 +708,16 @@ class IncrementalToolArgsParser:
                     self._fc_buf = "«"
                     self._fc_in_str = None
                     self._fc_bs = False
+                    self._fc_in_comment = False
                     self._fc_depth = 0
                 continue
 
             self._fc_buf += ch
+            is_py_blk = self._fc_buf[1:].lstrip().startswith("py!")
+            if is_py_blk and self._fc_in_comment:
+                if ch == "\n":
+                    self._fc_in_comment = False
+                continue
             if self._fc_in_str is not None:
                 if self._fc_bs:
                     self._fc_bs = False
@@ -720,7 +727,9 @@ class IncrementalToolArgsParser:
                     self._fc_in_str = None
                 continue
 
-            if ch in ("'", '"'):
+            if is_py_blk and ch == "#":
+                self._fc_in_comment = True
+            elif ch in ("'", '"'):
                 self._fc_in_str = ch
             elif ch in "([{":
                 self._fc_depth += 1
@@ -732,10 +741,12 @@ class IncrementalToolArgsParser:
                 self._fc_buf = ""
                 self._fc_in_str = None
                 self._fc_bs = False
+                self._fc_in_comment = False
                 self._fc_depth = 0
                 return emitted
             elif (
                 ch == ">"
+                and not is_py_blk
                 and self._fc_depth == 0
                 and self.enable_ril_dsl
                 and self.split_midblock_perception
@@ -751,13 +762,15 @@ class IncrementalToolArgsParser:
                         self._fc_buf = "«"
                         self._fc_in_str = None
                         self._fc_bs = False
+                        self._fc_in_comment = False
                         self._fc_depth = 0
-            elif ch == "»":
+            elif ch == "»" and self._fc_depth == 0:
                 blk = self._fc_buf
                 self._fc_in_block = False
                 self._fc_buf = ""
                 self._fc_in_str = None
                 self._fc_bs = False
+                self._fc_in_comment = False
                 self._fc_depth = 0
                 if not blk[1:-1].strip():
                     self.raw_abort_reason = "empty_flashcua_block"

@@ -798,6 +798,9 @@ _BASE_PRESET: dict[str, Any] = {
     "use_upstream_baseline": False,
     "raw_flashcua_no_tools": False,
     "duplex_tail_prefill": False,
+    "ast_lookahead": True,
+    "code_as_guard": False,
+    "tri_speed_router": False,
 }
 
 _ABLATION_DELTAS: dict[str, dict[str, Any]] = {
@@ -852,6 +855,9 @@ class HarnessConfig:
     use_upstream_baseline: bool = False
     raw_flashcua_no_tools: bool = False
     duplex_tail_prefill: bool = False
+    ast_lookahead: bool = True
+    code_as_guard: bool = False
+    tri_speed_router: bool = False
 
     def __post_init__(self) -> None:
         self.validate()
@@ -869,6 +875,9 @@ class HarnessConfig:
             "use_upstream_baseline",
             "raw_flashcua_no_tools",
             "duplex_tail_prefill",
+            "ast_lookahead",
+            "code_as_guard",
+            "tri_speed_router",
         ):
             val = getattr(self, bool_field)
             if not isinstance(val, bool):

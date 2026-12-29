@@ -20,25 +20,41 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--base-model", required=True)
     ap.add_argument("--ckpt", required=True)
-    ap.add_argument("--out", required=True)
+    ap.add_argument("--out", default="", help="Output dir (omit or match --ckpt with --in-place)")
+    ap.add_argument(
+        "--in-place",
+        action="store_true",
+        help="Graft model-mtp-grafted.safetensors directly into --ckpt (zero 51GB copy on OSSFS)",
+    )
     args = ap.parse_args()
 
     base_dir = Path(args.base_model).resolve()
     ckpt_dir = Path(args.ckpt).resolve()
-    out_dir = Path(args.out).resolve()
+    out_dir = ckpt_dir if args.in_place or not args.out else Path(args.out).resolve()
+    in_place = out_dir == ckpt_dir
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    # Symlink all safetensors shards and copy small config/tokenizer files
-    for item in sorted(ckpt_dir.iterdir()):
-        dst = out_dir / item.name
-        if dst.exists() or dst.is_symlink():
-            dst.unlink()
-        if item.name == "model.safetensors.index.json":
-            shutil.copy2(item, dst)
-        elif item.suffix == ".safetensors":
-            os.symlink(item, dst)
-        elif item.is_file():
-            shutil.copy2(item, dst)
+    if not in_place:
+        # Symlink all safetensors shards (falling back to copy on filesystems without symlink support)
+        for item in sorted(ckpt_dir.iterdir()):
+            dst = out_dir / item.name
+            if dst.exists() or dst.is_symlink():
+                dst.unlink()
+            if item.name == "model.safetensors.index.json":
+                shutil.copy2(item, dst)
+            elif item.suffix == ".safetensors":
+                try:
+                    os.symlink(item, dst)
+                except OSError:
+                    shutil.copy2(item, dst)
+            elif item.is_file():
+                shutil.copy2(item, dst)
+    else:
+        for bname in ("config.json", "model.safetensors.index.json"):
+            src_b = ckpt_dir / bname
+            bak_b = ckpt_dir / f"{bname}.pre_mtp.bak"
+            if src_b.is_file() and not bak_b.exists():
+                shutil.copy2(src_b, bak_b)
 
     # Ensure base chat_template / generation_config exist if absent in ckpt
     for extra in ("chat_template.jinja", "generation_config.json"):

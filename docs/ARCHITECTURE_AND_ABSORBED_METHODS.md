@@ -1,8 +1,8 @@
 # FlashCUA-RUA Architecture, Absorbed Literature & Yinhe Harness Synthesis
 
-**Updated:** 2026-12-28 (CST)  
+**Updated:** 2026-12-29 (CST)  
 **Target Model:** `Qwen3.8-27B` (frozen text vocabulary, zero new tokens, lossless native `bf16_mtp` `k=3`)  
-**Benchmarks:** `LIBERO-Pro2` (Franka Panda single-arm, MuJoCo) & `RoboDojo` (`ARX-X5` dual-arm, Isaac Sim)  
+**Benchmarks:** `LIBERO-Pro2` (Franka Panda single-arm, MuJoCo — scaling to `96` stratified & `339` full official episodes) & `RoboDojo` (`ARX-X5` dual-arm, Isaac Sim — `34` tasks & multi-seed `68–80` episodes)  
 **Hard Policy:** Zero A800 GPUs; zero `/dev/shm` dataset/model/cache writes; zero third-party/Yinhe-private data copied outside Yinhe.
 
 ---
@@ -26,7 +26,8 @@ flowchart LR
 ### Core Modules in This Codebase
 | Module | Responsibility | Key Verified Properties |
 |---|---|---|
-| [`flashcua_rua/action_dsl.py`](../flashcua_rua/action_dsl.py) | Frozen-vocab `«...»` compiler (`!`, `>`, `\|`), `<state>` causal header, `soft_guards`, unified `0`/`1` gripper, `pair=(cam,u,v)` normalization | `88/88` unit tests pass; `100%` compile pass across `77,413` `v3` turns (`0` legacy `robot.*`, `0` Python residue) |
+| [`flashcua_rua/action_dsl.py`](../flashcua_rua/action_dsl.py) | Frozen-vocab `«...»` compiler (`!`, `>`, `\|`) + `camera!`/`to_pixel!`/`push_arc!`/`rim_pick!` + **lossless `«py!\n...\n»` hybrid escape hatch**, `<state>` causal header, `soft_guards`, unified `0`/`1` gripper | `143/143` unit tests pass; raises `Fast-RUA-SFT-Action` retention from `41.7%` -> **`99.64%`** (`77.45%` pure `«...»` / `22.55%` `«py!»`) |
+| [`flashcua_rua/guard_and_router.py`](../flashcua_rua/guard_and_router.py) | `ASTLookaheadPolicy` (static safe-transit allowlist/blocklist), zero-VLM `<4 ms` CPU `CodeAsGuard (L0–L3)` + `EpochController`, single-prefix `TriSpeedBrainRouter` (`off`/`low`/`medium`) | Live-verified in Isaac Sim RoboDojo (`dlc7bi9zf3vom7la`): **`0.003 ms`** median CPU guard, **`0.006 ms`** TCP abort, `189` router escalations, `4,622` DSL expansions |
 | [`flashcua_rua/stream_pipeline.py`](../flashcua_rua/stream_pipeline.py) | Incremental SSE parser & single-execution fail-fast dispatch | `+4.12 pp` SR and `-12.0%` `succ_wall_s` vs non-streaming |
 | [`flashcua_rua/duplex_runtime.py`](../flashcua_rua/duplex_runtime.py) | 3-Stage True-Duplex Engine: Stage-1 `TailPrefillOverlap`, Stage-2 `AsyncActionRingQueue`, Stage-3 `OraDuplexPreemptor` (`cont!`/`abort!`/`sync!`) | Stage-1 live-verified on `LIBERO-Pro2`: `160/160` tail prefills completed, `-49.5%` TTFT, `-27.7%` `succ_wall_s` |
 | [`flashcua_rua/adapters/hexashell_hook.py`](../flashcua_rua/adapters/hexashell_hook.py) | Pre-setup `_hook_session` wrapping `session.dispatch`, dual-arm `measure!` camera routing, `AsyncVisionWarmupManager` | Live `sim_dispatch_s` hooked (`9–10 s/ep`), zero subprocess `NameError` |
@@ -45,6 +46,8 @@ flowchart LR
 | **Ora-Omni** | Continuous-observation streaming duplex with `cont!`/`abort!`/`sync!` preemption & epoch barriers | **Adopted (Stage-3 Engine)** | Implemented in `duplex_runtime.py`; next step integrates `<4 ms` CPU guard trigger + TCP SSE abort |
 | **FastVLA / StreamingVLA / VLA-Cache** | Macro-chunk async execution queue + deterministic visual prefix caching & RoI foveation | **Adopted (Stage-2 + Vision Cache + R2)** | `85–95%` multimodal KV prefix hit rate; `homography_delta` `-38.7%` wire bytes |
 | **Fast-RUA (`arXiv:2612.06021`)** | 25% general VQA co-training during action SFT + native MTP serving | **Adopted (Yinhe Full-Param SFT)** | Prevents spatial/visual collapse (`v2` Full-Param `+12.5 pp` SR vs pre-SFT; `v3` `0.5 ep` `eval_loss=0.2313`) |
+| **FlashRUA (`arXiv:2612.*`)** | Dynamic Action Tokenizer with AST Parameter Lifting + Action–Stop Decoupling into micro-action libraries | **Adopted (`v4-hybrid`)** | Directly inspired our lossless hybrid split: `77.45%` routine turns stay ultra-compact `«...»` while `22.55%` spatial-math/branching/recovery turns preserve full expressivity via `«py!...»` |
+| **Phoenix (`CVPR 2025`) & AHA (`ICLR 2025`)** | Motion-level short self-reflection (bridging semantic failure detection to fine-grained `delta_xyz/yaw/grip` corrections) + trajectory-level slicing | **Adopted (Stage-2 Flywheel)** | Designed for Stage-2 short-reflection SFT (`<=25 tok` causal recovery on `ok=0`/Guard aborts, zero overhead on clean turns) once Stage-1 `v4-hybrid` clears `>=30%` RoboDojo SR |
 | **Native `qwen3_5_mtp` (`k=3`)** | Lossless multi-token prediction speculative decoding | **Adopted (Core Serving)** | **`2.54×`** H200 (`64.8 -> 164.9 tok/s`, mean accept `3.00–3.04`) and **`1.87×–2.7×`** `5kpro` with zero quality loss |
 | **Legacy `v3_async` / `CAG` / `Decision2` / `Best-of-K`** | Fixed-frequency async generation & separate discrimination models | **Explicitly Rejected** | Replaced by low-latency S2 (`~0.9–2.5s/turn`) + deterministic duplex overlap |
 | **`ngram` speculation & uncalibrated `FP8` / `KV-FP8`** | Serving-side heuristic speculation & quantization | **Explicitly Rejected** | `ngram` caused `11.5 aborts/ep`; uncalibrated FP8 dropped SR from `16–20%` to `8.0%–8.3%` |
@@ -93,3 +96,8 @@ From our architectural audit and live Yinhe `dsw-8gpu` verification (`24/25` uni
 | **`v3` LoRA16+MTP E2b (`--duplex-tail-prefill`)** | KML `5kpro` (6×TP1) | `LIBERO-Pro2` (`24`) | `12.5% (3/24)` | **`65.77 s` (`-13.5%`)** | **`30.90 s` (`-27.7%`)** | **`0.913 s` (`-49.5%`)** | **`7.75×` succ (`9.51×` vs 5kpro A0)** |
 | **`v3` Full-Param `E3` (`no_duplex`, `8w`)** | Yinhe `4×H200` | `LIBERO-Pro2` (`24`) | `20.8% (5/24)` | **`47.24 s`** | **`35.40 s`** | `0.322 s` | **`10.07×` mean** (`6.77×` succ vs `239.5s`) |
 | **`v3` Full-Param `E4` (`--duplex-tail-prefill`, `8w`)** | Yinhe `4×H200` | `LIBERO-Pro2` (`24`) | **`25.0% (6/24)` (`+8.3 pp` vs A0)** | **`49.45 s`** | **`32.22 s` (min `23.5 s`)** | **`0.312 s`** | **`9.62×` mean (`7.43×` succ; `10.19×` fastest)** |
+| `v3` Full-Param + Upgraded Harness (`dlc7bi9zf3vom7la`) | Yinhe `4×H200` | `RoboDojo` (`25/34`) | `0.0% (0/25)` | `220.0 s` | — | `0.371 s` | Proved Guard (`0.003 ms`) + Router (`189` esc.) live, and exposed the `58.3%–82.4%` pure-DSL filter drop bias fixed in `v4-hybrid` |
+
+### Empirical Diagnosis of the `v3` Drop Bias & `v4-hybrid` Fix (2026-12-29)
+- **Root Cause Found**: Strict pure-DSL decompilation discarded **`58.3%` (`19,771 / 33,932`)** of `Fast-RUA-SFT-Action` and **`82.4%` (`5,613 / 6,813`)** of multi-layout Astra RoboDojo trajectories—disproportionately filtering out spatial arithmetic (`np.array`), `if/else` branching, loops, and `try/except` recovery turns.
+- **Fix Verified (`v4-hybrid`)**: Added `camera!`, `to_pixel!`, `drive! about=`, `push_arc!`, `rim_pick!` + the frozen-vocab **`«py!\n...\n»`** lossless escape hatch (`143/143` pytest pass). Conversion retention jumped from **`41.7% -> 99.64%`** (`Fast-RUA-SFT-Action`) and **`17.6% -> 100.00%`** (`v5_17l` non-`l0`), preserving `77.45%` pure compact `«...»` turns + `22.55%` lossless `«py!...»` turns (`0` test leakage, `0` missing images). Full-param `1×8 H200` NVLink SFT (`dlc197h43vcyn5ee`) is now training, followed by large-scale evaluation (`RoboDojo` `34 -> 80` eps, `LIBERO-Pro2` `96 -> 339` eps) and Stage-2 short-reflection flywheel.

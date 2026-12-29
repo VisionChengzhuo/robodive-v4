@@ -2678,6 +2678,12 @@ def build_harness_config_from_args(args: argparse.Namespace) -> HarnessConfig:
         overrides["raw_flashcua_no_tools"] = bool(args.raw_flashcua_no_tools)
     if getattr(args, "duplex_tail_prefill", None) is not None:
         overrides["duplex_tail_prefill"] = bool(args.duplex_tail_prefill)
+    if getattr(args, "ast_lookahead", None) is not None:
+        overrides["ast_lookahead"] = bool(args.ast_lookahead)
+    if getattr(args, "code_as_guard", None) is not None:
+        overrides["code_as_guard"] = bool(args.code_as_guard)
+    if getattr(args, "tri_speed_router", None) is not None:
+        overrides["tri_speed_router"] = bool(args.tri_speed_router)
     if getattr(args, "jpeg_quality", 0) > 0:
         overrides["jpeg_quality"] = int(args.jpeg_quality)
     if getattr(args, "max_tokens", 0) > 0:
@@ -4320,6 +4326,12 @@ def _build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--no-raw-flashcua-no-tools", dest="raw_flashcua_no_tools", action="store_false")
     ap.add_argument("--duplex-tail-prefill", dest="duplex_tail_prefill", action="store_true", default=None)
     ap.add_argument("--no-duplex-tail-prefill", dest="duplex_tail_prefill", action="store_false")
+    ap.add_argument("--ast-lookahead", dest="ast_lookahead", action="store_true", default=None)
+    ap.add_argument("--no-ast-lookahead", dest="ast_lookahead", action="store_false")
+    ap.add_argument("--code-as-guard", dest="code_as_guard", action="store_true", default=None)
+    ap.add_argument("--no-code-as-guard", dest="code_as_guard", action="store_false")
+    ap.add_argument("--tri-speed-router", dest="tri_speed_router", action="store_true", default=None)
+    ap.add_argument("--no-tri-speed-router", dest="tri_speed_router", action="store_false")
     ap.add_argument("--jpeg-quality", type=int, default=0)
     ap.add_argument("--max-tokens", type=int, default=0)
     ap.add_argument("--images-max", type=int, default=0)

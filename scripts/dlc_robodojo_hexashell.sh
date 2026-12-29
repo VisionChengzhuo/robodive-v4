@@ -31,6 +31,9 @@ HISTORY_REASONING="${HISTORY_REASONING:-}"
 COMPACT_PROMPT="${COMPACT_PROMPT:-}"
 RAW_FLASHCUA_NO_TOOLS="${RAW_FLASHCUA_NO_TOOLS:-}"
 DUPLEX_TAIL_PREFILL="${DUPLEX_TAIL_PREFILL:-}"
+AST_LOOKAHEAD="${AST_LOOKAHEAD:-}"
+CODE_AS_GUARD="${CODE_AS_GUARD:-}"
+TRI_SPEED_ROUTER="${TRI_SPEED_ROUTER:-}"
 JPEG_QUALITY="${JPEG_QUALITY:-0}"
 MAX_TOKENS="${MAX_TOKENS:-0}"
 IMAGES_MAX="${IMAGES_MAX:-0}"
@@ -97,6 +100,12 @@ while [[ $# -gt 0 ]]; do
     --no-raw-flashcua-no-tools) RAW_FLASHCUA_NO_TOOLS="false"; shift ;;
     --duplex-tail-prefill) DUPLEX_TAIL_PREFILL="true"; shift ;;
     --no-duplex-tail-prefill) DUPLEX_TAIL_PREFILL="false"; shift ;;
+    --ast-lookahead) AST_LOOKAHEAD="true"; shift ;;
+    --no-ast-lookahead) AST_LOOKAHEAD="false"; shift ;;
+    --code-as-guard) CODE_AS_GUARD="true"; shift ;;
+    --no-code-as-guard) CODE_AS_GUARD="false"; shift ;;
+    --tri-speed-router) TRI_SPEED_ROUTER="true"; shift ;;
+    --no-tri-speed-router) TRI_SPEED_ROUTER="false"; shift ;;
     --max-model-len) MAX_MODEL_LEN="$2"; shift 2 ;;
     --jpeg-quality) JPEG_QUALITY="$2"; shift 2 ;;
     --max-tokens) MAX_TOKENS="$2"; shift 2 ;;
@@ -636,6 +645,12 @@ fi
 [[ "${RAW_FLASHCUA_NO_TOOLS}" == "false" ]] && EVAL_ARGS+=(--no-raw-flashcua-no-tools)
 [[ "${DUPLEX_TAIL_PREFILL}" == "true" ]] && EVAL_ARGS+=(--duplex-tail-prefill)
 [[ "${DUPLEX_TAIL_PREFILL}" == "false" ]] && EVAL_ARGS+=(--no-duplex-tail-prefill)
+[[ "${AST_LOOKAHEAD}" == "true" ]] && EVAL_ARGS+=(--ast-lookahead)
+[[ "${AST_LOOKAHEAD}" == "false" ]] && EVAL_ARGS+=(--no-ast-lookahead)
+[[ "${CODE_AS_GUARD}" == "true" ]] && EVAL_ARGS+=(--code-as-guard)
+[[ "${CODE_AS_GUARD}" == "false" ]] && EVAL_ARGS+=(--no-code-as-guard)
+[[ "${TRI_SPEED_ROUTER}" == "true" ]] && EVAL_ARGS+=(--tri-speed-router)
+[[ "${TRI_SPEED_ROUTER}" == "false" ]] && EVAL_ARGS+=(--no-tri-speed-router)
 [[ "${JPEG_QUALITY}" -gt 0 ]] && EVAL_ARGS+=(--jpeg-quality "${JPEG_QUALITY}")
 [[ "${MAX_TOKENS}" -gt 0 ]] && EVAL_ARGS+=(--max-tokens "${MAX_TOKENS}")
 [[ "${IMAGES_MAX}" -gt 0 ]] && EVAL_ARGS+=(--images-max "${IMAGES_MAX}")

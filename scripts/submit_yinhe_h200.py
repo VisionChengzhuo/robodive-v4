@@ -94,6 +94,18 @@ def build_entry_command(args: argparse.Namespace) -> str:
         parts.append("--duplex-tail-prefill")
     elif args.duplex_tail_prefill is False:
         parts.append("--no-duplex-tail-prefill")
+    if args.ast_lookahead is True:
+        parts.append("--ast-lookahead")
+    elif args.ast_lookahead is False:
+        parts.append("--no-ast-lookahead")
+    if args.code_as_guard is True:
+        parts.append("--code-as-guard")
+    elif args.code_as_guard is False:
+        parts.append("--no-code-as-guard")
+    if args.tri_speed_router is True:
+        parts.append("--tri-speed-router")
+    elif args.tri_speed_router is False:
+        parts.append("--no-tri-speed-router")
     if args.model_path:
         parts.extend(["--model-path", _reject_shm(args.model_path, "model_path")])
     if args.served_model_name:
@@ -159,6 +171,12 @@ def _build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--no-raw-flashcua-no-tools", dest="raw_flashcua_no_tools", action="store_false")
     sp.add_argument("--duplex-tail-prefill", dest="duplex_tail_prefill", action="store_true", default=None)
     sp.add_argument("--no-duplex-tail-prefill", dest="duplex_tail_prefill", action="store_false")
+    sp.add_argument("--ast-lookahead", dest="ast_lookahead", action="store_true", default=None)
+    sp.add_argument("--no-ast-lookahead", dest="ast_lookahead", action="store_false")
+    sp.add_argument("--code-as-guard", dest="code_as_guard", action="store_true", default=None)
+    sp.add_argument("--no-code-as-guard", dest="code_as_guard", action="store_false")
+    sp.add_argument("--tri-speed-router", dest="tri_speed_router", action="store_true", default=None)
+    sp.add_argument("--no-tri-speed-router", dest="tri_speed_router", action="store_false")
     sp.add_argument("--model-path", default="")
     sp.add_argument("--served-model-name", default="")
     sp.add_argument("--max-model-len", type=int, default=0)

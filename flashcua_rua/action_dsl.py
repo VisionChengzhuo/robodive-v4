@@ -15,6 +15,7 @@ from dataclasses import dataclass
 import json
 import math
 import re
+import textwrap
 from typing import Any, Callable, Iterable, Sequence
 
 from .config import HarnessConfig
@@ -204,16 +205,78 @@ def _consume_string_or_comment_step(
     return False, i, None, False, False
 
 
+def _is_py_escape_body(body: str) -> bool:
+    """Return True if a FlashCUA block payload uses the `py!` lossless hybrid escape hatch."""
+    return body.lstrip().startswith("py!")
+
+
+def _extract_py_escape_code(body: str) -> str:
+    """Extract and syntax-validate dedented Python code from a `py!...` escape block."""
+    s = body.lstrip()
+    if not s.startswith("py!"):
+        raise ValueError(f"Expected py! escape payload, got {body!r}")
+    raw = s[3:]
+    if raw.startswith("\r\n"):
+        raw = raw[2:]
+    elif raw.startswith("\n"):
+        raw = raw[1:]
+    elif raw.startswith(" "):
+        raw = raw[1:]
+    code = textwrap.dedent(raw).strip("\n")
+    if not code.strip():
+        raise ValueError("Empty «py!» escape block is not allowed")
+    try:
+        ast.parse(code)
+    except SyntaxError as exc:
+        raise ValueError(f"Invalid Python inside «py!» block: {exc.msg}") from exc
+    return code
+
+
 def _find_block_close(text: str, open_idx: int) -> int:
-    """Find matching '»' for '«' at open_idx, respecting quotes and nested brackets."""
+    """Find matching '»' for '«' at open_idx, respecting quotes, comments (for py!), and brackets."""
     n = len(text)
     i = open_idx + 1
+    is_py_block = text[i:].lstrip().startswith("py!")
     in_quote: str | None = None
     escape = False
+    in_comment = False
     stack: list[str] = []
 
     while i < n:
         ch = text[i]
+        if is_py_block:
+            if in_comment:
+                if ch == "\n":
+                    in_comment = False
+                i += 1
+                continue
+            handled, next_i, in_quote, escape, hit_comment = _consume_string_or_comment_step(
+                text, i, in_quote, escape, stop_at_comment=True
+            )
+            if hit_comment:
+                in_comment = True
+                i = next_i
+                continue
+            if handled:
+                i = next_i
+                continue
+            if ch in _DELIM_PAIRS:
+                stack.append(_DELIM_PAIRS[ch])
+                i += 1
+                continue
+            if ch in (")", "]", "}"):
+                if not stack or ch != stack[-1]:
+                    raise ValueError(
+                        f"Mismatched delimiter {ch!r} inside FlashCUA block: {text[open_idx:]!r}"
+                    )
+                stack.pop()
+                i += 1
+                continue
+            if ch == "»" and not stack:
+                return i
+            i += 1
+            continue
+
         if in_quote is not None:
             if escape:
                 escape = False
@@ -412,7 +475,7 @@ def _split_top_level(expr: str, sep: str) -> list[str]:
 
 
 _FLASHCUA_PERCEPTION_ACTIONS: frozenset[str] = frozenset(
-    {"find", "measure", "world", "look", "state"}
+    {"find", "measure", "world", "look", "state", "camera", "to_pixel"}
 )
 
 
@@ -427,6 +490,13 @@ def count_flashcua_actions(text: str, *, dual_arm: bool | None = None) -> int:
     for body in extract_flashcua_blocks(text):
         stripped = body.strip()
         if not stripped:
+            continue
+        if _is_py_escape_body(stripped):
+            try:
+                _extract_py_escape_code(stripped)
+                total += 1
+            except ValueError:
+                pass
             continue
         try:
             par_branches = _split_top_level(stripped, "|")
@@ -448,6 +518,10 @@ def count_flashcua_actions(text: str, *, dual_arm: bool | None = None) -> int:
 # ---------------------------------------------------------------------------
 # 3. FlashCUA Action Schema Validation & Compilation
 # ---------------------------------------------------------------------------
+
+_PASSTHROUGH_PRIMITIVES: frozenset[str] = frozenset(
+    {"camera", "to_pixel", "push_arc", "rim_pick"}
+)
 
 _ALLOWED_ACTION_KWARGS: dict[str, frozenset[str]] = {
     "find": frozenset({"cam", "camera", "query", "text", "at", "box"}),
@@ -491,7 +565,11 @@ _ALLOWED_ACTION_KWARGS: dict[str, frozenset[str]] = {
     "wait": frozenset({"steps", "seconds", "s"}),
     "home": frozenset({"arm"}),
     "arc": frozenset({"arm", "axis", "angle", "radius", "steps", "speed", "path", "contact", "gentle", "dry_run"}),
-    "drive": frozenset({"left", "forward", "turn", "to", "heading", "speed"}),
+    "drive": frozenset({"left", "forward", "turn", "to", "heading", "speed", "about", "distance", "angle", "deg", "radius", "steps", "dry_run", "path", "wait"}),
+    "camera": frozenset(),
+    "to_pixel": frozenset(),
+    "push_arc": frozenset(),
+    "rim_pick": frozenset(),
     "state": frozenset(),
     "cont": frozenset(),
     "abort": frozenset(),
@@ -597,10 +675,11 @@ def _parse_and_validate_action(step_text: str, *, dual_arm: bool) -> _ParsedActi
 
     pos_args, kw_pairs = _parse_action_args_ast(raw_args)
     allowed = _ALLOWED_ACTION_KWARGS[name]
+    is_passthrough = name in _PASSTHROUGH_PRIMITIVES
     kw_names: list[str] = []
     seen_kws: set[str] = set()
     for k_name, _ in kw_pairs:
-        if k_name not in allowed:
+        if not is_passthrough and k_name not in allowed:
             raise ValueError(f"Unsupported keyword argument {k_name!r} for {name}!")
         if k_name in seen_kws:
             raise ValueError(f"Duplicate keyword argument {k_name!r} in {name}!{raw_args}")
@@ -734,7 +813,7 @@ def _parse_and_validate_action(step_text: str, *, dual_arm: bool) -> _ParsedActi
         if len(pos_args) > 1 or (len(pos_args) == 1 and "arm" in seen_kws):
             raise ValueError(f"home! accepts at most 1 arm argument, got {raw_args!r}")
 
-    elif name in ("arc", "drive"):
+    elif name in ("arc", "drive", "camera", "to_pixel", "push_arc", "rim_pick"):
         pass
 
     elif name == "finish":
@@ -1092,6 +1171,9 @@ def _expand_suites_and_semicolons(raw_lines: Sequence[str]) -> list[str]:
     in_quote: str | None = None
     delim_depth = 0
     for ln in raw_lines:
+        if "\n" in ln and "«" in ln:
+            out.append(ln)
+            continue
         if delim_depth > 0 or in_quote is not None:
             delim_depth, in_quote = _delim_balance_state(ln, in_quote, initial_depth=delim_depth)
             out.append(ln)
@@ -1204,11 +1286,15 @@ def _join_multiline_flashcua_blocks(raw_lines: list[str]) -> list[str]:
                 if "Unterminated FlashCUA block" not in str(exc):
                     raise
                 buf = ln
+                is_py_multi = "«py!" in ln.replace(" ", "") or re.search(r"«\s*py!", ln) is not None
                 j = idx + 1
                 closed = False
                 while j < n:
-                    nxt = raw_lines[j].strip()
-                    buf = f"{buf} {nxt}" if nxt else buf
+                    if is_py_multi:
+                        buf = f"{buf}\n{raw_lines[j]}"
+                    else:
+                        nxt = raw_lines[j].strip()
+                        buf = f"{buf} {nxt}" if nxt else buf
                     j += 1
                     try:
                         _, next_quote = _scan_flashcua_blocks_stateful(
@@ -1751,7 +1837,7 @@ def _inline_action_expr(
         formatted = [*pos_norm, *(f"{k}={v}" for k, v in kw_norm)]
         return f"robot.home({', '.join(formatted)})"
 
-    if act.name in ("arc", "drive"):
+    if act.name in ("arc", "drive", "camera", "to_pixel", "push_arc", "rim_pick"):
         formatted = [*act.pos_args, *(f"{k}={v}" for k, v in act.kw_pairs)]
         return f"robot.{act.name}({', '.join(formatted)})"
 
@@ -2524,15 +2610,19 @@ def _compile_statement_chunks(
             dest.append(f"{indent}robot.wait(0)")
             return None, local_last_find
 
-        if act.name in ("wait", "home", "arc", "drive"):
+        if act.name in ("wait", "home", "arc", "drive", "camera", "to_pixel", "push_arc", "rim_pick"):
             if act.name == "home":
                 pos_norm = [_normalize_arm_token(a) if _is_arm_token(a) else a for a in act.pos_args]
                 kw_norm = [(k, _normalize_arm_token(v) if k == "arm" else v) for k, v in act.kw_pairs]
                 formatted = [*pos_norm, *(f"{k}={v}" for k, v in kw_norm)]
+            elif act.name in ("camera", "to_pixel"):
+                pos_norm = [_normalize_cam_token(act.pos_args[0]), *act.pos_args[1:]] if act.pos_args else []
+                kw_norm = [(k, _normalize_cam_token(v) if k in ("cam", "camera") else v) for k, v in act.kw_pairs]
+                formatted = [*pos_norm, *(f"{k}={v}" for k, v in kw_norm)]
             else:
                 formatted = [*act.pos_args, *(f"{k}={v}" for k, v in act.kw_pairs)]
             call_expr = f"robot.{act.name}({', '.join(formatted)})"
-            if act.name in ("home", "arc", "drive"):
+            if act.name in ("home", "arc", "drive", "push_arc", "rim_pick"):
                 _flush_before_step(None)
             if assign_target is not None:
                 if dest_lines is None:
@@ -2622,6 +2712,15 @@ def _compile_statement_chunks(
         stripped_body = body.strip()
         if not stripped_body:
             raise ValueError("Empty FlashCUA «» block is not allowed")
+
+        if _is_py_escape_body(stripped_body):
+            if assign_target is not None:
+                raise ValueError("Assignment to a «py!» escape block is not supported")
+            _flush_pending_for_motion(indent, indent_len)
+            py_code = _extract_py_escape_code(stripped_body)
+            for py_ln in py_code.splitlines():
+                out_lines.append(f"{indent}{py_ln}" if py_ln.strip() else "")
+            return
 
         raw_branches = _split_top_level(stripped_body, "|")
         if any(not b for b in raw_branches):
@@ -3104,9 +3203,10 @@ def _ril_legend(*, dual_arm: bool, raw_only: bool = False) -> str:
                 "followed by ONE raw `«...»` action block. Operators: `!` = call, `>` = sequential fail-fast chain, `|` = parallel dual-arm.\n"
                 "Gripper convention everywhere: `0` = close, `1` = open, or float `0..1` (never `'open'`/`'close'`).\n"
                 "Primitives: find!cam,query | measure!\"obj\" or measure!cam,u,v | world!cam,u,v[,z=...] | "
-                "look!cam[,crop=...,zoom=...,tile=True,grid=True] | goto!arm,x,y,z[,by=(dx,dy,dz),pitch=...,yaw=...,roll=...,grip=0|1,path=\"line\"] | "
-                "grip!arm,0 (close) | grip!arm,1 (open) | arc!arm,... | wait!steps | home![arm] | state! | "
+                "look!cam[,crop=...,zoom=...,tile=True,grid=True] | camera!... | to_pixel!... | goto!arm,x,y,z[,by=(dx,dy,dz),pitch=...,yaw=...,roll=...,grip=0|1,path=\"line\"] | "
+                "grip!arm,0 (close) | grip!arm,1 (open) | arc!arm,... | push_arc!... | rim_pick!... | wait!steps | home![arm] | state! | "
                 "cont! (duplex continue in-flight chunk) | abort! > ... (duplex preempt & replan) | sync! (settle barrier) | finish!True,\"summary\"\n"
+                "Hybrid escape hatch (use ONLY when spatial math, loops, branching, or complex recovery is required): «py!\\n...\\n»\n"
                 "Examples:\n"
                 "<state>t=0; phase=init; hold=0,0; ok=1; budget=normal</state>\n"
                 "«find!\"head\",\"red cup\" > measure! > look!\"head\",grid=True»\n"
@@ -3121,9 +3221,10 @@ def _ril_legend(*, dual_arm: bool, raw_only: bool = False) -> str:
             "followed by ONE raw `«...»` action block. Operators: `!` = call, `>` = sequential fail-fast chain.\n"
             "Gripper convention everywhere: `0` = close, `1` = open, or float `0..1` (never `'open'`/`'close'`).\n"
             "Primitives: find!cam,query | measure!\"obj\" or measure!cam,u,v | world!cam,u,v[,z=...] | "
-            "look!cam[,crop=...,zoom=...,tile=True,grid=True] | goto!x,y,z[,by=(dx,dy,dz),pitch=...,yaw=...,roll=...,grip=0|1,speed=...,path=\"line\"] | "
-            "grip!0 (close) | grip!1 (open) | arc!... | drive!... | wait!steps | home! | state! | "
+            "look!cam[,crop=...,zoom=...,tile=True,grid=True] | camera!... | to_pixel!... | goto!x,y,z[,by=(dx,dy,dz),pitch=...,yaw=...,roll=...,grip=0|1,speed=...,path=\"line\"] | "
+            "grip!0 (close) | grip!1 (open) | arc!... | drive!... | push_arc!... | rim_pick!... | wait!steps | home! | state! | "
             "cont! (duplex continue in-flight chunk) | abort! > ... (duplex preempt & replan) | sync! (settle barrier) | finish!True,\"summary\"\n"
+            "Hybrid escape hatch (use ONLY when spatial math, loops, branching, or complex recovery is required): «py!\\n...\\n»\n"
             "Examples:\n"
             "<state>t=0; phase=init; hold=0; ok=1; budget=normal</state>\n"
             "«find!\"agentview\",\"book\" > measure! > look!\"agentview\",grid=True»\n"
