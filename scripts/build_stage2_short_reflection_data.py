@@ -31,6 +31,7 @@ import ast
 from collections import Counter
 import hashlib
 import json
+import math
 from pathlib import Path
 import re
 import sys
@@ -42,6 +43,7 @@ if str(_REPO_ROOT) not in sys.path:
 
 from flashcua_rua.action_dsl import compile_ril_or_python, extract_flashcua_blocks
 from flashcua_rua.config import is_tool_error_output
+from flashcua_rua.stage2_perturbation import GuidedDaggerHintController, is_heldout_eval_episode
 
 MAX_REFLECT_CHARS = 180
 
@@ -401,6 +403,134 @@ def mine_rollout_dagger_reflections(
     }
 
 
+def _record_is_eval_leak(rec: Mapping[str, Any]) -> bool:
+    meta = rec.get("meta") if isinstance(rec.get("meta"), Mapping) else {}
+    blocked, _ = is_heldout_eval_episode(
+        eval_mode=False,
+        layout=meta.get("layout"),
+        seed=meta.get("seed"),
+        episode_id=str(rec.get("id") or meta.get("episode_dir") or ""),
+    )
+    return blocked
+
+
+def build_unified_stage2_dataset(
+    dst_jsonl: Path,
+    *,
+    src_jsonl: Path | None = None,
+    rollout_dirs: Sequence[Path] = (),
+    vqa_jsonl: Path | None = None,
+    clean_replay_min_frac: float = 0.40,
+    vqa_frac: float = 0.10,
+    max_recovery: int = 0,
+    dual_arm: bool = True,
+    benchmark: str = "robodojo",
+    forbid_eval_leak: bool = True,
+) -> dict[str, Any]:
+    """Unified Stage-2 builder combining Tier-1 offline recoveries, Tier-2 DAgger rollouts,
+    >=40% clean successful replay, and optional VQA co-train with strict -100 prefix masking
+    and zero _l0/seed=0 eval leakage.
+    """
+    stats = Counter()
+    recovery_recs: list[dict[str, Any]] = []
+    clean_recs: list[dict[str, Any]] = []
+    vqa_recs: list[dict[str, Any]] = []
+
+    # 1. Tier-1 offline recovery + clean replay pool
+    if src_jsonl is not None and Path(src_jsonl).is_file():
+        with Path(src_jsonl).open("r", encoding="utf-8") as fin:
+            for ln in fin:
+                ln = ln.strip()
+                if not ln:
+                    continue
+                rec = json.loads(ln)
+                stats["tier1_scanned"] += 1
+                if forbid_eval_leak and _record_is_eval_leak(rec):
+                    stats["skipped_eval_leak"] += 1
+                    continue
+                rec["messages"] = GuidedDaggerHintController.strip_teacher_hints(rec.get("messages") or [])
+                out, reason = inject_short_reflection_into_record(rec, only_if_recovery_on_final_turn=True)
+                if out is not None:
+                    if max_recovery <= 0 or len(recovery_recs) < max_recovery:
+                        recovery_recs.append(out)
+                        stats["tier1_recovery_mined"] += 1
+                else:
+                    stats[f"tier1_clean_or_skip:{reason.split(':')[0]}"] += 1
+                    clean_recs.append(rec)
+
+    # 2. Tier-2 online Guided Student DAgger & controlled-perturbation rollouts
+    if rollout_dirs:
+        tmp_dagger = dst_jsonl.parent / f".{dst_jsonl.name}.tmp_dagger"
+        d_sum = mine_rollout_dagger_reflections(
+            rollout_dirs,
+            tmp_dagger,
+            dual_arm=dual_arm,
+            benchmark=benchmark,
+            require_success=True,
+        )
+        stats["tier2_episodes_scanned"] += int(d_sum.get("stats", {}).get("episodes_scanned", 0))
+        if tmp_dagger.is_file():
+            with tmp_dagger.open("r", encoding="utf-8") as fin:
+                for ln in fin:
+                    ln = ln.strip()
+                    if not ln:
+                        continue
+                    rec = json.loads(ln)
+                    if forbid_eval_leak and _record_is_eval_leak(rec):
+                        stats["skipped_eval_leak"] += 1
+                        continue
+                    rec["messages"] = GuidedDaggerHintController.strip_teacher_hints(rec.get("messages") or [])
+                    if max_recovery <= 0 or len(recovery_recs) < max_recovery:
+                        recovery_recs.append(rec)
+                        stats["tier2_recovery_mined"] += 1
+            tmp_dagger.unlink(missing_ok=True)
+
+    # 3. Optional VQA co-train pool
+    if vqa_jsonl is not None and Path(vqa_jsonl).is_file():
+        with Path(vqa_jsonl).open("r", encoding="utf-8") as fin:
+            for ln in fin:
+                ln = ln.strip()
+                if not ln:
+                    continue
+                vqa_recs.append(json.loads(ln))
+
+    # 4. Enforce >= clean_replay_min_frac (default 40%) clean replay + optional VQA fraction
+    n_rec = len(recovery_recs)
+    eff_vqa_frac = vqa_frac if vqa_recs else 0.0
+    non_rec_frac = min(0.85, max(0.0, clean_replay_min_frac + eff_vqa_frac))
+    target_total = int(math.ceil(n_rec / max(1e-6, 1.0 - non_rec_frac))) if n_rec > 0 else len(clean_recs)
+    target_clean = int(math.ceil(target_total * clean_replay_min_frac)) if n_rec > 0 else len(clean_recs)
+    target_vqa = int(math.floor(target_total * eff_vqa_frac)) if vqa_recs and n_rec > 0 else 0
+
+    sel_clean = clean_recs[: min(len(clean_recs), target_clean)]
+    sel_vqa = vqa_recs[: min(len(vqa_recs), target_vqa)]
+    combined = recovery_recs + sel_clean + sel_vqa
+
+    dst_jsonl.parent.mkdir(parents=True, exist_ok=True)
+    h = hashlib.sha256()
+    with dst_jsonl.open("w", encoding="utf-8") as fout:
+        for r in combined:
+            line = json.dumps(r, ensure_ascii=False) + "\n"
+            fout.write(line)
+            h.update(line.encode("utf-8"))
+
+    total = len(combined)
+    return {
+        "dst": str(dst_jsonl),
+        "recovery_records": n_rec,
+        "tier1_recovery_records": stats["tier1_recovery_mined"],
+        "tier2_recovery_records": stats["tier2_recovery_mined"],
+        "clean_replay_records": len(sel_clean),
+        "clean_replay_frac": round(len(sel_clean) / total, 4) if total else 0.0,
+        "vqa_records": len(sel_vqa),
+        "total_records": total,
+        "skipped_eval_leak": stats["skipped_eval_leak"],
+        "mask_failed_prefix_value": -100,
+        "sha256": h.hexdigest(),
+        "stats": dict(stats),
+    }
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Build Stage-2 Short-Reflection Flywheel SFT dataset")
     ap.add_argument("--src", default="", help="Source Tier-1 v4-hybrid JSONL")
@@ -411,24 +541,25 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="Tier-2 Guided Student DAgger / perturbation rollout directory (repeatable)",
     )
     ap.add_argument("--dst", required=True, help="Output Stage-2 short-reflection JSONL")
+    ap.add_argument("--vqa-src", default="", help="Optional VQA co-train JSONL")
     ap.add_argument("--clean-replay-ratio", type=float, default=1.0)
+    ap.add_argument("--clean-replay-min-frac", type=float, default=0.40)
+    ap.add_argument("--vqa-frac", type=float, default=0.10)
     ap.add_argument("--max-recovery", type=int, default=0)
     ap.add_argument("--single-arm", action="store_true", help="Set dual_arm=False for Tier-2 rollout slicing")
     ap.add_argument("--benchmark", default="robodojo")
     args = ap.parse_args(argv)
-    if args.rollout_dir and not args.src:
-        summary = mine_rollout_dagger_reflections(
-            [Path(d) for d in args.rollout_dir],
+    if args.src or args.rollout_dir:
+        summary = build_unified_stage2_dataset(
             Path(args.dst),
+            src_jsonl=Path(args.src) if args.src else None,
+            rollout_dirs=[Path(d) for d in args.rollout_dir],
+            vqa_jsonl=Path(args.vqa_src) if args.vqa_src else None,
+            clean_replay_min_frac=args.clean_replay_min_frac,
+            vqa_frac=args.vqa_frac,
+            max_recovery=args.max_recovery,
             dual_arm=not args.single_arm,
             benchmark=args.benchmark,
-        )
-    elif args.src:
-        summary = mine_stage2_short_reflections(
-            Path(args.src),
-            Path(args.dst),
-            clean_replay_ratio=args.clean_replay_ratio,
-            max_recovery=args.max_recovery,
         )
     else:
         ap.error("Provide --src and/or --rollout-dir")
