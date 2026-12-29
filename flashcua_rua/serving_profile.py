@@ -44,7 +44,7 @@ from .shm_isolation import is_dev_shm_path
 
 DEFAULT_LIMIT_MM_IMAGES: int = 96
 
-_ALLOWED_QUANTIZATIONS = frozenset({"fp8", "awq", "gptq", "bitsandbytes"})
+_ALLOWED_QUANTIZATIONS = frozenset({"fp8", "compressed-tensors", "awq", "gptq", "bitsandbytes"})
 _ALLOWED_DTYPES = frozenset({"bfloat16", "float16", "auto"})
 _ALLOWED_KV_CACHE_DTYPES = frozenset({"auto", "fp8", "fp8_e4m3", "fp8_e5m2"})
 _ALLOWED_MAMBA_CACHE_MODES = frozenset({"none", "align", "all", "unsupported"})

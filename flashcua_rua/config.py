@@ -100,6 +100,7 @@ EXTRA_SERVING_PROFILES: tuple[str, ...] = (
     "fp8_kvfp8_plain",
     "fp8_plain",
     "bf16_mtp",
+    "fp8_calib_mtp",
 )
 
 SERVING_PROFILE_REGISTRY: Mapping[str, Mapping[str, Any]] = types.MappingProxyType(
@@ -118,6 +119,12 @@ SERVING_PROFILE_REGISTRY: Mapping[str, Mapping[str, Any]] = types.MappingProxyTy
         ),
         "bf16_ngram": _make_profile_spec("bf16_ngram", speculative=True),
         "bf16_mtp": _make_profile_spec("bf16_mtp", speculative_config=_MTP_SPEC_BASE),
+        "fp8_calib_mtp": _make_profile_spec(
+            "fp8_calib_mtp",
+            quantization="compressed-tensors",
+            kv_cache_dtype="fp8",
+            speculative_config=_MTP_SPEC_BASE,
+        ),
         "bf16_plain": _make_profile_spec("bf16_plain"),
         "bf16_eager": _make_profile_spec("bf16_eager", enforce_eager=True),
     }
