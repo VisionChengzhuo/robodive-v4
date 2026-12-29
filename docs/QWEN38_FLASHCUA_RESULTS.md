@@ -205,21 +205,26 @@ Full architecture & absorbed methods (FlashCUA / Ora-Omni / FastVLA / Yinhe `Gal
 
 ## 5. Large-Scale Paired `n=96` Harness Upgrade (`ASTLookahead + CodeAsGuard + TriSpeedBrainRouter`) & Lossless `v4-hybrid` Protocol (2026-12-29)
 
-### 5.1 Large-Scale `LIBERO-Pro2` `n=96` Paired Evaluation on KML `5kpro` (`v3 LoRA16+MTP`, `6×TP1`, `workers=6`)
+### 5.1 Large-Scale `LIBERO-Pro2` `n=96` Paired Evaluation on KML `5kpro` (`6×TP1 bf16_mtp`, `workers=6`)
 
-Evaluated on the full stratified 96-episode benchmark (`liberopro2_official_96ep_stratified.json`) holding weights fixed (`q38_fc_v3_lora16_mtp`, `bf16_mtp`, `raw_flashcua_no_tools`) to isolate the impact of the upgraded harness (`--duplex-tail-prefill --ast-lookahead --code-as-guard --tri-speed-router`):
+Evaluated on the full stratified 96-episode benchmark (`liberopro2_official_96ep_stratified.json`) to isolate the upgraded harness (`--duplex-tail-prefill --ast-lookahead --code-as-guard --tri-speed-router`) and the Stage-2 offline-mined `<reflect>` pilot (`q38_fc_v3_reflect_lora16_mtp`, 902 KML-local records, `2.0 ep`, `eval_loss=0.2515`):
 
-| Metric (`liberopro2_official_96ep_stratified.json`) | **CTRL (`no duplex/lookahead/guard/router`)** | **UPGRADED (`Duplex + ASTLookahead + CodeAsGuard + TriSpeedRouter`)** | **Delta** |
-|---|---:|---:|---|
-| Coverage | **`96 / 96` (`100.0%`)** | **`95 / 96` (`99.0%`)** | `1` missing ep (`libero_object_t1_S12`) |
-| **Overall Success Rate** | `18.75% (18 / 96)` | **`24.21% (23 / 95)`** | **`+5.46 pp` (`+29.1%` relative)** |
-| **Success Wall (s)** | **`33.74 s`** (`7.10×` vs `239.5 s`) | **`39.06 s`** (`6.13×` vs `239.5 s`) | `+5.32 s` (dynamic thinking on hard turns) |
-| **Mean / Median Wall (s)** | `65.09 s` / `46.05 s` | `94.40 s` / `63.70 s` | `+29.31 s` (from `medium` thinking escalations) |
-| **Mean TTFT (s)** | `0.921 s` | `1.123 s` | `+0.202 s` |
-| **Mean Completion Tok / Ep** | `858.8` | `1,222.2` | `+363.4 tok` (`315` router escalations) |
-| **Guard / Lookahead Telemetry** | — | `CodeAsGuard 0.004 ms CPU med / 128 aborts`; `Lookahead allow=873 / block=177` | Live `<4 ms` zero-LLM safety abort |
+| Metric (`liberopro2_official_96ep_stratified.json`) | **Arm 1: CTRL** (`v3`, no duplex/guard/router) | **Arm 2: UPGRADED** (`v3 + Duplex + Lookahead + Guard + Router`) | **Arm 3: UPGRADED + Stage-2 `<reflect>` Pilot** (`v3_reflect`) |
+|---|---:|---:|---:|
+| Coverage | **`96 / 96` (`100.0%`)** | `95 / 96` (`99.0%`) | **`96 / 96` (`100.0%`)** |
+| **Overall Success Rate** | `18.75% (18 / 96)` | **`24.21% (23 / 95)` (`+5.46 pp`)** | `21.88% (21 / 96)` (`+3.13 pp` vs CTRL) |
+| **Per-Suite SR (`obj / goal / spat / l10`)** | `37.5% / 25.0% / 0.0% / 12.5%` | **`56.5%` / `20.8%` / `12.5%` / `8.3%`** | `45.8%` / **`29.2% (+8.4 pp)`** / `4.2%` / `8.3%` |
+| **Mean / Median Wall (s)** | **`65.09 s` / `46.05 s`** | `94.40 s` / `63.70 s` | **`78.40 s (-16.9% vs Arm 2)`** / **`61.50 s`** |
+| **Success Wall (s)** | **`33.74 s`** (`7.10×`) | **`39.06 s`** (`6.13×`) | `39.98 s` (`5.99×`) |
+| **Mean TTFT / Decode (s)** | `0.921 s` / `45.82 s` | `1.123 s` / `67.48 s` | **`1.031 s` / `53.94 s (-20.1% vs Arm 2)`** |
+| **Early Aborts / Escalations** | `175` / `178` | `201` / `315` | **`133 (-33.8%)` / `269 (-14.6%)`** |
+| **Verified `bf16_mtp` Accept Length** | — | — | **`2.935` (`n=711` engine samples, max `4.000`, `<3%` drop vs base)** |
 
-Machine-verified summaries: [`results/v4/5kpro_v3_lora16_lp2_96_ctrl_summary.json`](../results/v4/5kpro_v3_lora16_lp2_96_ctrl_summary.json), [`results/v4/5kpro_v3_lora16_lp2_96_guard_router_summary.json`](../results/v4/5kpro_v3_lora16_lp2_96_guard_router_summary.json).
+**Empirical Diagnostic from Arm 3 (`<reflect>` Pilot Audit)**:
+- Live `<reflect>...</reflect>` tags fired across `78/96` episodes (`384/1,156` assistant turns = `33.2%`) with `0` DSL parse crashes, proving end-to-end compatibility while cutting Arm 2's wall time `-16.9%`, decode `-20.1%`, early aborts `-33.8%`, and lifting `libero_goal` to `29.2% (+8.4 pp)`.
+- Crucially, the audit surfaced **`clean_false_trigger = 32.1%` (`371/1,156` turns)** with generic templates (vs our Stage-2 target `< 15%`), directly validating that full Stage-2 Reflection SFT must use **on-policy Guided Student DAgger + controlled perturbations + `-100` failure-prefix masking + `>= 40%` clean negative replay** (built on top of lossless `v4-hybrid` Stage 1) rather than high-ratio offline mining.
+
+Machine-verified summaries: [`results/v4/5kpro_v3_lora16_lp2_96_ctrl_summary.json`](../results/v4/5kpro_v3_lora16_lp2_96_ctrl_summary.json), [`results/v4/5kpro_v3_lora16_lp2_96_guard_router_summary.json`](../results/v4/5kpro_v3_lora16_lp2_96_guard_router_summary.json), [`results/v4/5kpro_v3_reflect_lora16_lp2_96_guard_router_summary.json`](../results/v4/5kpro_v3_reflect_lora16_lp2_96_guard_router_summary.json).
 
 ### 5.2 Fixing the `58.3%–82.4%` Filter Drop Bias (`v4-hybrid` Lossless Two-Tier Protocol) & Stage-2 `<reflect>` Builder
 
