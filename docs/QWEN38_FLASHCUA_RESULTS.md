@@ -313,7 +313,23 @@ Evaluated `v4-hybrid ep10` (`--r2-mode full --thinking-mode off --max-tokens 204
 | `libero_10` (Long-Horizon) | 84 | 4 | **4.76%** | 53.99 | 35.60 |
 | **Total (`100%` Coverage)** | **339** | **96** | **28.32%** | **37.95** | **25.37** |
 
-*(Paired `n=339` `--r2-mode adaptive_keyframe` and `n=96` `--no-code-as-guard` ablation runs are currently queued/running.)*
+##### Paired Full Official `LIBERO-Pro2` `n=339` (`--r2-mode full` vs `--r2-mode adaptive_keyframe`, `339/339` = `100%` Coverage)
+
+| Metric (`liberopro2_official_339ep.json`, `v4-hybrid ep10`, `bf16_mtp`) | **`full`** (`h200_..._339_phaseA_notk2`) | **`adaptive_keyframe`** (`h200_..._339_phaseA_notk2_ak2`) | **Delta (`ak` vs `full`)** |
+|---|---:|---:|---|
+| **Coverage** | `339 / 339` (`100%`) | `339 / 339` (`100%`) | `0` missing / `0` corrupt |
+| **Overall SR** | `28.32% (96 / 339)` | **`28.61% (97 / 339)`** | **`+0.29 pp`** |
+| `libero_object` (`n=86`) | `52.33% (45/86)` | **`55.81% (48/86)`** | **`+3.48 pp`** |
+| `libero_goal` (`n=85`) | `27.06% (23/85)` | **`28.24% (24/85)`** | **`+1.18 pp`** |
+| `libero_spatial` (`n=84`) | **`28.57% (24/84)`** | `25.00% (21/84)` | `-3.57 pp` |
+| `libero_10` (`n=84`) | `4.76% (4/84)` | `4.76% (4/84)` | `0.00 pp` (succ wall `29.48 s` vs `35.60 s`) |
+| **All-Ep Wall `P50 / Mean / P90` (s)** | `34.80 / 37.95 / 57.96` | `35.10 / 38.51 / 59.64` (`7.62×` vs `293.3 s` ref) | `+0.56 s` mean |
+| **Success Wall `P50 / Mean / P90` (s)** | `23.40 / 25.37 / 30.35` | `24.00 / 25.40 / 31.16` | `+0.03 s` mean |
+| **Mean Stage Breakdown (`Decode / Sim / SAM3 / Attach / TTFT`, s)** | `22.09 / 10.70 / 3.97 / 0.35 / 0.21` | `22.77 / 10.88 / 4.49 / 0.40 / 0.21` | `13.49` vs `13.53` turns |
+| **Transport (`Mean Wire / VisTok`)** | `648.9 KB / 4,603` | **`619.1 KB (-4.6%) / 4,327 (-6.0%)`** | **`-4.6%` wire / `-6.0%` VisTok** |
+| **End Reasons** | `ep_over=329, err=9, lim=1, ntc=0` | `ep_over=325, err=9, lim=4, ntc=1` | tail MTP `3.31–3.46` (`77–82%` draft acc) |
+
+- **3-Pair Consistency of `adaptive_keyframe`**: Across all three paired benchmarks — base `Qwen3.8-27B` `n=96` (`+4.2 pp`), `ep10 n=96` (`+2.1 pp`), and full official `ep10 n=339` (`+0.29 pp`) — `adaptive_keyframe` consistently improved SR while cutting image transport bytes (`-3.6%` to `-6.3%`) and visual tokens (`-4.5%` to `-8.3%`).
 
 #### RoboDojo `official80-34` Diagnostic Runs (`max_turns=40` Truncation Caught & Fixed; Official `max_turns=80` Re-Evals Running)
 
