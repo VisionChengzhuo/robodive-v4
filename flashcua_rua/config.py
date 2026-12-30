@@ -995,6 +995,33 @@ class HarnessConfig:
         return cls._apply_validated_overrides(base_dict, overrides)
 
 
+
+_EVAL_LAYOUT_L0_RE = re.compile(r"(?:^|[_\-/])l0(?:$|[_\-/])", re.IGNORECASE)
+
+
+def is_heldout_eval_episode(
+    *,
+    eval_mode: bool = False,
+    layout: int | str | None = None,
+    seed: int | None = None,
+    episode_id: str = "",
+) -> tuple[bool, str]:
+    """Return ``(True, reason)`` if an episode belongs to held-out eval (`_l0`/`layout=0`/`seed=0`)."""
+    if eval_mode:
+        return True, "eval_mode=True"
+    if seed is not None and int(seed) == 0:
+        return True, "seed=0"
+    if layout is not None:
+        if isinstance(layout, int) and not isinstance(layout, bool) and layout == 0:
+            return True, "layout=0"
+        lstr = str(layout).strip()
+        if lstr == "0" or _EVAL_LAYOUT_L0_RE.search(lstr):
+            return True, f"layout={lstr}"
+    if episode_id and _EVAL_LAYOUT_L0_RE.search(str(episode_id)):
+        return True, f"episode_id={episode_id}"
+    return False, ""
+
+
 def _cli_main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python3 -m flashcua_rua.config",

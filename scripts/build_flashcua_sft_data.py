@@ -43,7 +43,7 @@ from flashcua_rua.action_dsl import (
     count_flashcua_actions,
     extract_flashcua_blocks,
 )
-from flashcua_rua.config import HarnessConfig, is_dev_shm_path, is_tool_error_output
+from flashcua_rua.config import HarnessConfig, is_dev_shm_path, is_heldout_eval_episode, is_tool_error_output
 
 # Robot method name -> FlashCUA primitive name
 _METHOD_TO_PRIMITIVE: Mapping[str, str] = {
@@ -1537,6 +1537,116 @@ def process_split(
     }
 
 
+def audit_split_isolation(
+    train_path: Path,
+    val_path: Path | None = None,
+) -> dict[str, Any]:
+    """Compute real measured train/val image & message overlap, eval `_l0`/`seed=0` leaks,
+    and same-prefix different-label conflicts (never hardcoded).
+    """
+    train_imgs: set[str] = set()
+    train_msg_hashes: set[str] = set()
+    prefix_to_labels: dict[str, set[str]] = {}
+    train_eval_leaks = 0
+    train_records = 0
+
+    with Path(train_path).open("r", encoding="utf-8") as fin:
+        for ln in fin:
+            ln = ln.strip()
+            if not ln:
+                continue
+            rec = json.loads(ln)
+            train_records += 1
+            meta = rec.get("meta") if isinstance(rec.get("meta"), Mapping) else {}
+            blocked, _ = is_heldout_eval_episode(
+                eval_mode=False,
+                layout=meta.get("layout"),
+                seed=meta.get("seed"),
+                episode_id=str(rec.get("id") or meta.get("episode_dir") or ""),
+            )
+            if blocked:
+                train_eval_leaks += 1
+            for img in rec.get("images") or []:
+                train_imgs.add(str(img))
+            msgs = rec.get("messages") or []
+            if len(msgs) >= 2 and msgs[-1].get("role") == "assistant":
+                pfx_h = hashlib.sha256(
+                    json.dumps(msgs[:-1], ensure_ascii=False, sort_keys=True).encode("utf-8")
+                ).hexdigest()
+                lbl = str(msgs[-1].get("content") or "")
+                prefix_to_labels.setdefault(pfx_h, set()).add(lbl)
+                train_msg_hashes.add(pfx_h)
+
+    val_img_overlap = 0
+    val_msg_overlap = 0
+    val_records = 0
+    if val_path is not None and Path(val_path).is_file():
+        val_imgs: set[str] = set()
+        val_hashes: set[str] = set()
+        with Path(val_path).open("r", encoding="utf-8") as fin:
+            for ln in fin:
+                ln = ln.strip()
+                if not ln:
+                    continue
+                rec = json.loads(ln)
+                val_records += 1
+                for img in rec.get("images") or []:
+                    val_imgs.add(str(img))
+                msgs = rec.get("messages") or []
+                if len(msgs) >= 2:
+                    pfx_h = hashlib.sha256(
+                        json.dumps(msgs[:-1], ensure_ascii=False, sort_keys=True).encode("utf-8")
+                    ).hexdigest()
+                    val_hashes.add(pfx_h)
+        val_img_overlap = len(train_imgs & val_imgs)
+        val_msg_overlap = len(train_msg_hashes & val_hashes)
+
+    prefix_label_conflicts = sum(1 for lbls in prefix_to_labels.values() if len(lbls) > 1)
+    return {
+        "train_records": train_records,
+        "val_records": val_records,
+        "train_eval_id_leaks": train_eval_leaks,
+        "train_val_image_overlap": val_img_overlap,
+        "train_val_msg_hash_overlap": val_msg_overlap,
+        "prefix_label_conflicts": prefix_label_conflicts,
+        "zero_l0_and_seed0_leakage": (train_eval_leaks == 0),
+        "zero_train_val_overlap": (val_img_overlap == 0 and val_msg_overlap == 0),
+    }
+
+
+def slice_consistent_prefixes_from_trajectory(
+    converted_full_record: Mapping[str, Any],
+) -> list[dict[str, Any]]:
+    """Slice causal assistant-ending prefixes from ONE converted full trajectory.
+
+    Because AST promotion runs once on the full trajectory before slicing, every shared
+    prefix across slices has bit-for-bit identical history and zero label conflicts.
+    """
+    msgs = list(converted_full_record.get("messages") or [])
+    imgs = list(converted_full_record.get("images") or [])
+    base_id = str(converted_full_record.get("id") or "ep")
+    meta = dict(converted_full_record.get("meta") or {})
+    slices: list[dict[str, Any]] = []
+    img_idx = 0
+    for i, m in enumerate(msgs):
+        c = m.get("content")
+        if isinstance(c, list):
+            img_idx += sum(1 for p_item in c if isinstance(p_item, Mapping) and p_item.get("type") in ("image", "image_url"))
+        elif isinstance(c, str):
+            img_idx += c.count("<image>")
+        if m.get("role") == "assistant":
+            slices.append(
+                {
+                    "id": f"{base_id}#turn{len(slices)}",
+                    "images": imgs[:img_idx],
+                    "tools": [],
+                    "messages": msgs[: i + 1],
+                    "meta": {**meta, "slice_turn": len(slices)},
+                }
+            )
+    return slices
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Build FlashCUA-RUA compact action SFT dataset")
     ap.add_argument("--train-src", action="append", required=True, help="Source train JSONL path(s)")
@@ -1573,6 +1683,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             max_records=args.max_val,
         )
 
+    iso_audit = audit_split_isolation(
+        out_dir / "train.jsonl",
+        (out_dir / "val.jsonl") if val_stats is not None else None,
+    )
     manifest = {
         "created_at": datetime.now(timezone.utc).isoformat(),
         "protocol": "flashcua_rua_v3",
@@ -1580,6 +1694,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "allowed_benchmarks": sorted(allowed_benches) if allowed_benches else None,
         "train": train_stats,
         "val": val_stats,
+        "isolation_audit": iso_audit,
     }
     manifest_path = out_dir / "manifest.json"
     manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")

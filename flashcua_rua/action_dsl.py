@@ -36,6 +36,7 @@ _GRIPPER_CLOSE_STRINGS: tuple[str, ...] = (
     "grasp",
     "light",
     "gentle",
+            "together",
     "medium",
     "firm",
     "strong",
@@ -560,6 +561,7 @@ _ALLOWED_ACTION_KWARGS: dict[str, frozenset[str]] = {
             "contact",
             "dry_run",
             "gentle",
+            "together",
         }
     ),
     "grip": frozenset({"arm", "opening", "open", "width", "close", "wait", "blocking", "speed"}),
@@ -940,13 +942,18 @@ def _build_goto_call(act: _ParsedAction, *, dual_arm: bool) -> str:
 def _try_build_dual_arm_both(
     branches: list[list[_ParsedAction]], *, dual_arm: bool
 ) -> str | None:
-    """When dual_arm=True and parallel branches are left+right single gotos, compile to robot.both(...)."""
+    """Compile dual-arm left|right goto into native ``robot.both(left=..., right=...[, together=...])``.
+
+    Aligns with ``hexashell/robot/both_proxy.py``: per-arm options live in each arm's dict
+    (e.g. ``{'to': (x, y, z), 'pitch': 90, 'grip': 0}``); only ``together`` is top-level.
+    """
     if not dual_arm or len(branches) != 2:
         return None
     if not all(len(b) == 1 and b[0].name == "goto" for b in branches):
         return None
 
-    arm_targets: dict[str, tuple[str, dict[str, str]]] = {}
+    arm_specs: dict[str, tuple[str, str, dict[str, str]]] = {}
+    together_vals: list[str] = []
     for b in branches:
         act = b[0]
         kw_map = dict(act.kw_pairs)
@@ -966,10 +973,15 @@ def _try_build_dual_arm_both(
         else:
             return None
 
+        if "together" in extra_kw:
+            together_vals.append(extra_kw.pop("together"))
+
+        tgt_key = "to"
         tgt_expr: str | None = None
         for tk in _TARGET_KWARG_KEYS:
             if tk in extra_kw:
                 tgt_expr = extra_kw.pop(tk)
+                tgt_key = "by" if tk == "by" else "to"
                 break
         if tgt_expr is None:
             if len(tgt_pos) == 3:
@@ -979,18 +991,24 @@ def _try_build_dual_arm_both(
             else:
                 return None
 
-        if arm_key in arm_targets:
+        if arm_key in arm_specs:
             return None
-        arm_targets[arm_key] = (tgt_expr, extra_kw)
+        arm_specs[arm_key] = (tgt_key, tgt_expr, extra_kw)
 
-    if set(arm_targets.keys()) != {"left", "right"}:
+    if set(arm_specs.keys()) != {"left", "right"}:
         return None
-    left_tgt, left_extra = arm_targets["left"]
-    right_tgt, right_extra = arm_targets["right"]
-    if left_extra != right_extra:
-        return None
-    shared = [f"{k}={v}" for k, v in left_extra.items()]
-    return f"robot.both({', '.join([f'left={left_tgt}', f'right={right_tgt}', *shared])})"
+
+    def _fmt_arm(spec: tuple[str, str, dict[str, str]]) -> str:
+        t_key, t_expr, ex = spec
+        if not ex and t_key == "to":
+            return t_expr
+        items = [f"'{t_key}': {t_expr}", *(f"'{k}': {v}" for k, v in ex.items())]
+        return "{" + ", ".join(items) + "}"
+
+    parts = [f"left={_fmt_arm(arm_specs['left'])}", f"right={_fmt_arm(arm_specs['right'])}"]
+    if together_vals:
+        parts.append(f"together={together_vals[0]}")
+    return f"robot.both({', '.join(parts)})"
 
 
 def _is_string_literal_expr(expr: str) -> str | None:
@@ -2428,7 +2446,11 @@ def _compile_statement_chunks(
         if act.name == "find":
             assert t_var is not None
             pos_norm = [_normalize_cam_token(act.pos_args[0]), *act.pos_args[1:]] if act.pos_args else []
-            kw_norm = [(k, _normalize_cam_token(v) if k in ("cam", "camera") else v) for k, v in act.kw_pairs]
+            kw_norm = []
+            for k, v in act.kw_pairs:
+                canon_k = "cam" if k == "camera" else ("text" if k == "query" else k)
+                canon_v = _normalize_cam_token(v) if canon_k == "cam" else v
+                kw_norm.append((canon_k, canon_v))
             formatted = [*pos_norm, *(f"{k}={v}" for k, v in kw_norm)]
             call_expr = f"robot.find({', '.join(formatted)})"
             if dest_lines is None and assign_target is not None:
@@ -2768,49 +2790,9 @@ def _compile_statement_chunks(
                 out_lines.append(f"{indent}{alias} = {t_var}")
             return
 
-        _flush_pending_for_motion(indent, indent_len)
-        par_fn_names: list[str] = []
-        par_id = par_counter
-        par_counter += 1
-        for br_idx, steps in enumerate(parsed_branches):
-            fn_name, _ = _next_unique_name(f"_fc_par_{par_id}_", br_idx)
-            fn_lines: list[str] = [f"{indent}def {fn_name}():"]
-            br_indent = f"{indent}    "
-            local_pend: dict[str, str] = {}
-            cur_find = None
-            last_bound: str | None = None
-            for st in steps:
-                last_bound, cur_find = _compile_single_action(
-                    st,
-                    br_indent,
-                    indent_len + 4,
-                    None,
-                    local_pending=local_pend,
-                    dest_lines=fn_lines,
-                    local_last_find=cur_find,
-                )
-            for lv, lkind in list(local_pend.items()):
-                fn_lines.append(_emit_guard(lv, lkind, br_indent))
-            fn_lines.append(f"{br_indent}return {last_bound if last_bound is not None else 'None'}")
-            out_lines.extend(fn_lines)
-            par_fn_names.append(fn_name)
-
-        fut_list_var, tmp_counter = _next_unique_name("_fc_futs_", tmp_counter)
-        out_lines.append(f"{indent}import concurrent.futures as _fc_cf")
-        out_lines.append(
-            f"{indent}with _fc_cf.ThreadPoolExecutor(max_workers={len(par_fn_names)}) as _fc_pool:"
+        raise ValueError(
+            "Parallel '|' operator is only supported for dual-arm left|right goto compiled to native robot.both(...)"
         )
-        out_lines.append(
-            f"{indent}    {fut_list_var} = list(map(_fc_pool.submit, ({', '.join(par_fn_names)})))"
-        )
-        res_tuple_expr = f"tuple(_f.result() for _f in {fut_list_var})"
-        if assign_target is not None:
-            _preserve_pending_rebind({assign_target} - generated_temp_vars, indent, indent_len)
-            out_lines.append(f"{indent}{assign_target} = {res_tuple_expr}")
-            for alias in alias_targets:
-                out_lines.append(f"{indent}{alias} = {assign_target}")
-        else:
-            out_lines.append(f"{indent}[_f.result() for _f in {fut_list_var}]")
 
     def _next_code_indent(from_idx: int) -> int:
         for _, future_line in lines_with_owner[from_idx + 1 :]:
@@ -3203,18 +3185,19 @@ def _ril_legend(*, dual_arm: bool, raw_only: bool = False) -> str:
                 "Every turn, output 1 causal state line `<state>t=N; phase=...; hold=L,R; ok=0|1; budget=fast|normal|deep</state>` "
                 "followed by ONE raw `«...»` action block. Operators: `!` = call, `>` = sequential fail-fast chain, `|` = parallel dual-arm.\n"
                 "Gripper convention everywhere: `0` = close, `1` = open, or float `0..1` (never `'open'`/`'close'`).\n"
+                "Workspace: 640x480 images (u in 0..639, v in 0..479), tabletop z~0.765m.\n"
                 "Primitives: find!cam,query | measure!\"obj\" or measure!cam,u,v | world!cam,u,v[,z=...] | "
                 "look!cam[,crop=...,zoom=...,tile=True,grid=True] | camera!... | to_pixel!... | goto!arm,x,y,z[,by=(dx,dy,dz),pitch=...,yaw=...,roll=...,grip=0|1,path=\"line\"] | "
-                "grip!arm,0 (close) | grip!arm,1 (open) | arc!arm,... | push_arc!... | rim_pick!... | wait!steps | home![arm] | state! | "
+                "grip!arm,0 (close) | grip!arm,1 (open) | wait!steps | home![arm] | state! | "
                 "cont! (duplex continue in-flight chunk) | abort! > ... (duplex preempt & replan) | sync! (settle barrier) | finish!True,\"summary\"\n"
                 "Hybrid escape hatch (use ONLY when spatial math, loops, branching, or complex recovery is required): «py!\\n...\\n»\n"
                 "Examples:\n"
                 "<state>t=0; phase=init; hold=0,0; ok=1; budget=normal</state>\n"
                 "«find!\"head\",\"red cup\" > measure! > look!\"head\",grid=True»\n"
                 "<state>t=2; phase=move; hold=0,0; ok=1; budget=fast</state>\n"
-                "«goto!left,0.35,0.18,0.12,pitch=90,yaw=0,grip=1 | goto!right,0.35,-0.18,0.12,pitch=90,yaw=0,grip=1»\n"
+                "«goto!left,-0.18,0.05,0.86,pitch=90,yaw=0,grip=1 | goto!right,0.18,0.05,0.86,pitch=90,yaw=0,grip=1»\n"
                 "<state>t=3; phase=grasp; hold=0,0; ok=1; budget=fast</state>\n"
-                "«goto!left,0.35,0.18,0.05,path=\"line\" > grip!left,0 > goto!left,0.35,0.18,0.22»"
+                "«goto!left,-0.18,0.05,0.78,path=\"line\" > grip!left,0 > goto!left,-0.18,0.05,0.92»"
             )
         return (
             "STRICT OUTPUT FORMAT (FlashCUA-RUA v3 «...» protocol, zero JSON/XML/tool wrappers):\n"
@@ -3238,9 +3221,9 @@ def _ril_legend(*, dual_arm: bool, raw_only: bool = False) -> str:
         return (
             "FlashCUA shortcuts (usable inside python(code) or raw text; !=call, >=then, |=parallel; "
             "batch safe goto+grip or simultaneous dual-arm | steps in 1 turn): "
-            '«find!"agentview","cup"» | «measure!m[0]» or «measure!"wrist",(320,240)» | '
-            '«world!"wrist",320,240» | «look!"wrist"» | «goto!left,0.35,0.18,0.12» | '
-            '«grip!left,0» | «goto!left,0.35,0.18,0.12 | goto!right,0.35,-0.18,0.12»'
+            '«find!"head","cup"» | «measure!m[0]» or «measure!"left_wrist",(320,240)» | '
+            '«world!"left_wrist",320,240» | «look!"head"» | «goto!left,-0.18,0.05,0.86» | '
+            '«grip!left,0» | «goto!left,-0.18,0.05,0.86 | goto!right,0.18,0.05,0.86»'
         )
     return (
         "FlashCUA shortcuts (usable inside python(code) or raw text; !=call, >=then, |=parallel; "
@@ -3301,8 +3284,13 @@ def build_compact_system_prompt(base_prompt: str, cfg: HarnessConfig) -> str:
     while preserved_lines and preserved_lines[-1] == "":
         preserved_lines.pop()
 
+    px_constraint = (
+        "pixel coords (u,v) must be ints u in 0..639, v in 0..479 (640x480 images, tabletop z~0.765m)"
+        if cfg.dual_arm
+        else "pixel coords (u,v) must be ints in 0..511 (512x512 images)"
+    )
     api_ground_truth = (
-        "Constraints: pixel coords (u,v) must be ints in 0..511 (512x512 images); "
+        f"Constraints: {px_constraint}; "
         "robot.find(cam, text) -> list[Mask] where each Mask has .box, .score, .area, .id "
         "(no .center or .bbox), and robot.things is a list (not dict); pass m[0] to robot.measure(m[0])."
     )
@@ -3313,10 +3301,10 @@ def build_compact_system_prompt(base_prompt: str, cfg: HarnessConfig) -> str:
         )
         if cfg.dual_arm:
             api_block = (
-                "Actions (dual-arm, 512x512 px ints 0..511, gripper 0=close 1=open): "
+                "Actions (dual-arm, 640x480 px ints u 0..639 v 0..479, tabletop z~0.765m, gripper 0=close 1=open): "
                 "find!cam,query | measure!\"obj\" or measure!cam,u,v | "
                 "world!cam,u,v | look!cam | goto!arm,x,y,z[,grip=0|1,...] | "
-                "grip!arm,0 | grip!arm,1 | arc!arm,... | wait!steps | home![arm] | state! | cont! | abort! | sync! | finish!ok,summary"
+                "grip!arm,0 | grip!arm,1 | wait!steps | home![arm] | state! | cont! | abort! | sync! | finish!ok,summary"
             )
         else:
             api_block = (

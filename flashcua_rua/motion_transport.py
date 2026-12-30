@@ -766,6 +766,18 @@ class MotionTransport:
             float(self.tcp_rot_thresh),
         )
 
+    @staticmethod
+    def _make_skip_packet(cam: str, telemetry: dict[str, Any]) -> TransportPacket:
+        return TransportPacket(
+            cam=cam,
+            views=[],
+            wire_bytes=0,
+            jpeg_payload_bytes=0,
+            visual_tokens_est=0,
+            mode_decision="skip",
+            telemetry=telemetry,
+        )
+
     def _make_keyframe_packet(
         self,
         cam: str,
@@ -1008,15 +1020,7 @@ class MotionTransport:
             if roi_hint is not None and changed_frac >= self.min_change_frac:
                 box = _union_boxes(box, _clamp_crop(roi_hint, w, h))
             if changed_frac < self.min_change_frac:
-                return TransportPacket(
-                    cam=cam,
-                    views=[],
-                    wire_bytes=0,
-                    jpeg_payload_bytes=0,
-                    visual_tokens_est=0,
-                    mode_decision="skip",
-                    telemetry=telemetry,
-                )
+                return self._make_skip_packet(cam, telemetry)
             if changed_frac > self.full_keyframe_frac or box is None:
                 return self._make_keyframe_packet(cam, rgb, telemetry=telemetry, reason="large_naive_diff")
             view = self._make_roi_view(cam, rgb, box, tag="delta_roi")
@@ -1053,15 +1057,7 @@ class MotionTransport:
 
             if changed_frac < self.min_change_frac and (box is None or roi_hint is None):
                 telemetry["homography_aligned"] = bool(tcp_moved)
-                return TransportPacket(
-                    cam=cam,
-                    views=[],
-                    wire_bytes=0,
-                    jpeg_payload_bytes=0,
-                    visual_tokens_est=0,
-                    mode_decision="skip",
-                    telemetry=telemetry,
-                )
+                return self._make_skip_packet(cam, telemetry)
 
             if tcp_moved:
                 # P1-16: Camera moved so homography is not sent to reconstruct unseen background;
@@ -1104,15 +1100,7 @@ class MotionTransport:
             telemetry["changed_frac"] = round(changed_frac, 4)
             telemetry["max_patch_mad"] = round(max_patch_mad, 3)
             if changed_frac < self.min_change_frac and max_patch_mad < self.diff_threshold:
-                return TransportPacket(
-                    cam=cam,
-                    views=[],
-                    wire_bytes=0,
-                    jpeg_payload_bytes=0,
-                    visual_tokens_est=0,
-                    mode_decision="skip",
-                    telemetry=telemetry,
-                )
+                return self._make_skip_packet(cam, telemetry)
             reason = "static_scene_changed" if camera_kind == "static" else "stationary_cam_scene_changed"
             return self._make_keyframe_packet(cam, rgb, telemetry=telemetry, reason=reason)
 

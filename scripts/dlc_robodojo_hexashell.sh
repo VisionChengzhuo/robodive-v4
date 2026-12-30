@@ -23,8 +23,8 @@ MAX_NUM_SEQS="${MAX_NUM_SEQS:-8}"
 LIMIT_MM_IMAGES="${LIMIT_MM_IMAGES:-96}"
 GPU_MEM_UTIL="${GPU_MEM_UTIL:-}"
 EPISODES_LIMIT="${EPISODES_LIMIT:-0}"
-MAX_TURNS="${MAX_TURNS:-40}"
-BUDGET_S="${BUDGET_S:-600}"
+MAX_TURNS="${MAX_TURNS:-0}"
+BUDGET_S="${BUDGET_S:-0}"
 R2_MODE="${R2_MODE:-}"
 THINKING_MODE="${THINKING_MODE:-}"
 HISTORY_REASONING="${HISTORY_REASONING:-}"
@@ -138,8 +138,14 @@ if [[ -z "${MANIFEST}" ]]; then
       MANIFEST="${AGENTIC_BASE}/manifests/liberopro2_official_339ep.json"
     fi
   else
-    MANIFEST="/mnt/project/humanoid-vla/tcz/manifests/robodojo_baseline_34.json"
+    MANIFEST="/mnt/project/humanoid-vla/tcz/manifests/robodojo_official80_34.json"
   fi
+fi
+if [[ "${MAX_TURNS}" -le 0 ]]; then
+  if [[ "${BENCH}" == "robodojo" ]]; then MAX_TURNS=80; else MAX_TURNS=40; fi
+fi
+if [[ "${BUDGET_S}" == "0" || "${BUDGET_S}" == "0.0" ]]; then
+  if [[ "${BENCH}" == "robodojo" ]]; then BUDGET_S=900; else BUDGET_S=600; fi
 fi
 
 if [[ -z "${OUT_DIR}" ]]; then
@@ -247,32 +253,37 @@ if [[ "${_FLASHCUA_DLC_SHM_WRAPPED:-0}" != "1" ]]; then
   if [[ "${BENCH}" == "robodojo" ]]; then
     cp -a "${FAST_RUA_BASE}/dlc_jobs/py_overlay/." /opt/fast_rua_work/envs/rua_harness/lib/python3.11/site-packages/
     cp -a "${FAST_RUA_BASE}/dlc_jobs/robodojo_py_overlay/." /opt/fast_rua_robodojo/env/lib/python3.11/site-packages/
+    ROBODOJO_SRC_ROOT="${ROBODOJO_SRC_ROOT:-${FAST_RUA_BASE}/robodojo/RoboDojo}"
     RD_LOCAL_ROOT="/opt/fast_rua_robodojo/RoboDojo"
     rm -rf "${RD_LOCAL_ROOT}"
     mkdir -p "${RD_LOCAL_ROOT}/XPolicyLab/policy/HexaShell" "${RD_LOCAL_ROOT}/src/eval_client"
-    for item in "${FAST_RUA_BASE}/robodojo/RoboDojo/"*; do
+    for item in "${ROBODOJO_SRC_ROOT}/"*; do
       base="$(basename "${item}")"
       [[ "${base}" == "XPolicyLab" || "${base}" == "src" ]] && continue
       ln -sfn "${item}" "${RD_LOCAL_ROOT}/${base}"
     done
-    for item in "${FAST_RUA_BASE}/robodojo/RoboDojo/src/"*; do
+    for item in "${ROBODOJO_SRC_ROOT}/src/"*; do
       base="$(basename "${item}")"
       [[ "${base}" == "eval_client" ]] && continue
       ln -sfn "${item}" "${RD_LOCAL_ROOT}/src/${base}"
     done
-    for item in "${FAST_RUA_BASE}/robodojo/RoboDojo/src/eval_client/"*; do
+    for item in "${ROBODOJO_SRC_ROOT}/src/eval_client/"*; do
       base="$(basename "${item}")"
       [[ "${base}" == "physx_warning_monitor.py" ]] && continue
       ln -sfn "${item}" "${RD_LOCAL_ROOT}/src/eval_client/${base}"
     done
-    cp -f "${FAST_RUA_BASE}/robodojo/RoboDojo/src/eval_client/physx_warning_monitor.py" "${RD_LOCAL_ROOT}/src/eval_client/physx_warning_monitor.py"
+    cp -f "${ROBODOJO_SRC_ROOT}/src/eval_client/physx_warning_monitor.py" "${RD_LOCAL_ROOT}/src/eval_client/physx_warning_monitor.py"
     sed -i 's|MIRROR_DIR = "/dev/shm"|MIRROR_DIR = os.environ.get("TMPDIR", "/var/tmp")|' "${RD_LOCAL_ROOT}/src/eval_client/physx_warning_monitor.py"
-    for item in "${FAST_RUA_BASE}/robodojo/RoboDojo/XPolicyLab/"*; do
+    if [[ "${ALLOW_PRE_FBBBCB_ROBODOJO:-0}" != "1" ]] && { ! grep -q "detailed_instruction" "${ROBODOJO_SRC_ROOT}/env/observation_manager/obs_manager.py" 2>/dev/null || ! grep -q "detailed_instruction" "${ROBODOJO_SRC_ROOT}/env/description_manager/desc_manager.py" 2>/dev/null; }; then
+      echo "ABORT (P0-1): ROBODOJO_SRC_ROOT=${ROBODOJO_SRC_ROOT} lacks official extra_info.detailed_instruction (requires RoboDojo >= fbfbbcb3801397fa00dcffaef3ca64d97c3fe76f)." >&2
+      exit 2
+    fi
+    for item in "${ROBODOJO_SRC_ROOT}/XPolicyLab/"*; do
       base="$(basename "${item}")"
       [[ "${base}" == "policy" ]] && continue
       ln -sfn "${item}" "${RD_LOCAL_ROOT}/XPolicyLab/${base}"
     done
-    for item in "${FAST_RUA_BASE}/robodojo/RoboDojo/XPolicyLab/policy/"*; do
+    for item in "${ROBODOJO_SRC_ROOT}/XPolicyLab/policy/"*; do
       base="$(basename "${item}")"
       [[ "${base}" == "HexaShell" ]] && continue
       ln -sfn "${item}" "${RD_LOCAL_ROOT}/XPolicyLab/policy/${base}"

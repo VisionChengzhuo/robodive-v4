@@ -166,13 +166,25 @@ def test_flashcua_chain_parallel_and_helpers() -> None:
         exec(compiled_chain, {"robot": spy_fail}, {})
     assert [c[0] for c in spy_fail.calls] == ["find"]
 
-    # Parallel `|` across non-goto actions uses ThreadPoolExecutor cleanly.
-    par_src = '«look!"agentview" | look!"wrist"»'
-    compiled_par = compile_ril_or_python(par_src, dual_arm=False)
-    assert "ThreadPoolExecutor" in compiled_par
-    spy_par = _RobotSpy()
-    exec(compiled_par, {"robot": spy_par}, {})
-    assert sorted(c[1][0] for c in spy_par.calls) == ["agentview", "wrist"]
+    # Non-`both` parallel `|` is rejected (no ThreadPoolExecutor fallback; reuse native robot.both).
+    with pytest.raises(ValueError, match="robot.both"):
+        compile_ril_or_python('«look!"agentview" | look!"wrist"»', dual_arm=False)
+
+    # Native dual-arm robot.both puts per-arm kwargs in dicts and only `together` top-level.
+    both_kw = compile_ril_or_python(
+        '«goto!left,-0.18,0.05,0.86,pitch=90,grip=1,together=True | goto!right,0.18,0.05,0.82,yaw=15»',
+        dual_arm=True,
+    )
+    assert "robot.both(left={'to': (-0.18, 0.05, 0.86), 'pitch': 90, 'grip': 1}, right={'to': (0.18, 0.05, 0.82), 'yaw': 15}, together=True)" in both_kw
+
+    # find! normalizes camera/query aliases to canonical cam/text.
+    f_alias = compile_ril_or_python('«find!camera="head",query="cup"»', dual_arm=True)
+    assert 'robot.find(cam="head", text="cup")' in f_alias
+
+    # RoboDojo dual-arm prompt uses 640x480 and z~0.765m (no 512x512 or unsupported push_arc/rim_pick).
+    rd_prompt = build_compact_system_prompt("base", HarnessConfig(bench="robodojo", dual_arm=True, raw_flashcua_no_tools=True))
+    assert "640x480" in rd_prompt and "0.765" in rd_prompt
+    assert "512x512" not in rd_prompt and "push_arc" not in rd_prompt and "rim_pick" not in rd_prompt
 
     # Helper inspection utilities ignore strings, comments, and <think> tags.
     mixed = '<think>«goto!0,0,0»</think>\ns = "«grip!0»"\n# «state!»\n«find!"a","b" > state!»\n'
@@ -652,7 +664,7 @@ def test_build_compact_system_prompt_preserves_frames_and_strips_prose() -> None
     cfg_full_ril = HarnessConfig.from_ablation_id("A1", bench="robodojo", enable_ril_dsl=True)
     out_full_ril = build_compact_system_prompt(base_prompt, cfg_full_ril)
     assert base_prompt in out_full_ril
-    assert "«goto!left,0.35,0.18,0.12 | goto!right,0.35,-0.18,0.12»" in out_full_ril
+    assert "«goto!left,-0.18,0.05,0.86 | goto!right,0.18,0.05,0.86»" in out_full_ril
 
 
 # ---------------------------------------------------------------------------

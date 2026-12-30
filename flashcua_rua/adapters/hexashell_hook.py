@@ -87,33 +87,11 @@ def _clip_text(text: str) -> str:
 
 
 def _extract_tcp_pose(session: Any) -> tuple[np.ndarray | None, np.ndarray | None]:
-    """Best-effort extraction of (xyz, rot) from HexaShell session host proprio/snap."""
-    host = getattr(session, "host", None)
-    if host is None:
-        return None, None
-    proprio = getattr(host, "proprio", None)
-    if isinstance(proprio, Mapping) and proprio.get("tcp") is not None:
-        try:
-            tcp = np.asarray(proprio["tcp"], dtype=float)
-            if tcp.shape == (4, 4):
-                return tcp[:3, 3].copy(), tcp[:3, :3].copy()
-            flat = tcp.reshape(-1)
-            if flat.size >= 3:
-                return flat[:3].copy(), flat[3:6].copy() if flat.size >= 6 else None
-        except Exception:
-            pass
-    snap = getattr(host, "snap", None)
-    state = getattr(snap, "state", None)
-    if isinstance(state, Mapping):
-        for key, val in state.items():
-            if str(key).endswith("_ee_pose"):
-                try:
-                    arr = np.asarray(val, dtype=float).reshape(-1)
-                    if arr.size >= 3:
-                        return arr[:3].copy(), arr[3:6].copy() if arr.size >= 6 else None
-                except Exception:
-                    pass
-    return None, None
+    """Return primary (xyz, rot) TCP pose by delegating to ``_extract_tcp_poses_by_arm``."""
+    poses = _extract_tcp_poses_by_arm(session)
+    if "default" in poses:
+        return poses["default"]
+    return next(iter(poses.values()), (None, None))
 
 
 def _extract_tcp_poses_by_arm(session: Any) -> dict[str, tuple[np.ndarray, np.ndarray | None]]:

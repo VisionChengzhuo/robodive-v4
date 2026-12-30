@@ -3507,8 +3507,8 @@ def _run_robodojo_episode(
     for sub in ("cache", "data", "logs"):
         (kit_tok / sub).mkdir(parents=True, exist_ok=True)
 
-    eff_max_turns = int(max_turns if max_turns > 0 else 40)
-    eff_budget_s = float(budget_s if budget_s > 0 else 600.0)
+    eff_max_turns = int(max_turns if max_turns > 0 else 80)
+    eff_budget_s = float(budget_s if budget_s > 0 else 900.0)
     eff_reasoning = "low" if cfg.thinking_mode in ("off", "low", "adaptive_turn1") else "medium"
     deploy_cfg: dict[str, Any] = {
         "policy_name": "HexaShell",
@@ -4307,8 +4307,8 @@ def _build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--endpoints-file", default="", help="Optional file or JSON inventory of vLLM endpoints")
     ap.add_argument("--serving-profile-file", default="", help="Optional JSON metadata emitted by serving launcher")
     ap.add_argument("--model", default=DEFAULT_MODEL)
-    ap.add_argument("--max-turns", type=int, default=40)
-    ap.add_argument("--budget-s", type=float, default=600.0)
+    ap.add_argument("--max-turns", type=int, default=0, help="0 = bench default (80 robodojo, 40 liberopro2)")
+    ap.add_argument("--budget-s", type=float, default=0.0, help="0 = bench default (900 robodojo, 600 liberopro2)")
     ap.add_argument("--sam3-port-base", type=int, default=18300)
     ap.add_argument("--sam3-url", default="")
     ap.add_argument("--hexashell-root", default="", help="Path containing hexashell package if not on PYTHONPATH")

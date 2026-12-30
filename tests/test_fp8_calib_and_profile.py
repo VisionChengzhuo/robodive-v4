@@ -5,7 +5,6 @@ import json
 from pathlib import Path
 import sys
 
-import numpy as np
 import pytest
 
 _REPO = Path(__file__).resolve().parents[1]
@@ -16,8 +15,6 @@ from flashcua_rua.config import SERVING_PROFILE_REGISTRY, validate_serving_profi
 from flashcua_rua.serving_profile import build_vllm_command
 from scripts.calibrate_fp8_kv_qwen38 import (
     DEFAULT_IGNORE_PATTERNS,
-    FP8_E4M3_MAX,
-    compute_fp8_e4m3_scale,
     export_calibrated_fp8_model,
     validate_export_dir_path,
 )
@@ -39,11 +36,6 @@ def test_fp8_calib_mtp_profile_and_vllm_cmd() -> None:
 
 
 def test_fp8_calibration_scale_isolation_and_dry_run(tmp_path: Path) -> None:
-    # 1. Scale math check
-    arr = np.linspace(-44.8, 44.8, 1001, dtype=np.float32)
-    scale = compute_fp8_e4m3_scale([arr], percentile=100.0)
-    assert abs(scale - (44.8 / FP8_E4M3_MAX)) < 1e-5
-
     # 2. Directory guards (no /dev/shm, no 'sft' token)
     with pytest.raises(RuntimeError):
         validate_export_dir_path(Path("/dev/shm/q38_fp8"))

@@ -43,7 +43,30 @@ if str(_REPO_ROOT) not in sys.path:
 
 from flashcua_rua.action_dsl import compile_ril_or_python, extract_flashcua_blocks
 from flashcua_rua.config import is_tool_error_output
-from flashcua_rua.stage2_perturbation import GuidedDaggerHintController, is_heldout_eval_episode
+from flashcua_rua.config import is_heldout_eval_episode
+
+_HINT_BLOCK_RE = re.compile(r"\n?\[GUIDED_DAGGER_HINT\].*?\[/GUIDED_DAGGER_HINT\]", re.DOTALL)
+
+
+def _strip_dagger_hints(messages: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for m in messages:
+        m2 = dict(m)
+        c = m2.get("content")
+        if isinstance(c, str):
+            m2["content"] = _HINT_BLOCK_RE.sub("", c).strip()
+        elif isinstance(c, list):
+            parts = []
+            for p_item in c:
+                if isinstance(p_item, Mapping) and p_item.get("type") == "text":
+                    cleaned = _HINT_BLOCK_RE.sub("", str(p_item.get("text") or "")).strip()
+                    if cleaned:
+                        parts.append({**p_item, "text": cleaned})
+                else:
+                    parts.append(p_item)
+            m2["content"] = parts
+        out.append(m2)
+    return out
 
 MAX_REFLECT_CHARS = 180
 
@@ -448,7 +471,7 @@ def build_unified_stage2_dataset(
                 if forbid_eval_leak and _record_is_eval_leak(rec):
                     stats["skipped_eval_leak"] += 1
                     continue
-                rec["messages"] = GuidedDaggerHintController.strip_teacher_hints(rec.get("messages") or [])
+                rec["messages"] = _strip_dagger_hints(rec.get("messages") or [])
                 out, reason = inject_short_reflection_into_record(rec, only_if_recovery_on_final_turn=True)
                 if out is not None:
                     if max_recovery <= 0 or len(recovery_recs) < max_recovery:
@@ -479,7 +502,7 @@ def build_unified_stage2_dataset(
                     if forbid_eval_leak and _record_is_eval_leak(rec):
                         stats["skipped_eval_leak"] += 1
                         continue
-                    rec["messages"] = GuidedDaggerHintController.strip_teacher_hints(rec.get("messages") or [])
+                    rec["messages"] = _strip_dagger_hints(rec.get("messages") or [])
                     if max_recovery <= 0 or len(recovery_recs) < max_recovery:
                         recovery_recs.append(rec)
                         stats["tier2_recovery_mined"] += 1

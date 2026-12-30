@@ -199,3 +199,55 @@ def test_hybrid_py_escape_promotes_defining_turn_and_filters_invalid_find() -> N
     t2 = out["messages"][4]["content"]
     assert "«py!" in t1 and "bs = robot.find" in t1
     assert "«py!" in t2 and "len(bs)" in t2
+
+
+def test_p04_whole_trajectory_slicing_and_real_isolation_audit(tmp_path: Path) -> None:
+    import json
+    from scripts.build_flashcua_sft_data import (
+        audit_split_isolation,
+        convert_record,
+        slice_consistent_prefixes_from_trajectory,
+    )
+
+    rec = {
+        "id": "rd/ep_l2_s3",
+        "images": ["img0.png", "img1.png"],
+        "meta": {"benchmark": "robodojo", "dual_arm": True, "layout": 2, "seed": 3},
+        "messages": [
+            {"role": "system", "content": "Role: Robot agent."},
+            {"role": "user", "content": "<image> Sort the blocks."},
+            {
+                "role": "assistant",
+                "tool_calls": [
+                    {"id": "c1", "type": "function", "function": {"name": "python", "arguments": json.dumps({"code": "bs = robot.find('head', 'block')"})}}
+                ],
+            },
+            {"role": "tool", "content": "<image> Found 2 masks"},
+            {
+                "role": "assistant",
+                "tool_calls": [
+                    {"id": "c2", "type": "function", "function": {"name": "python", "arguments": json.dumps({"code": "if len(bs) > 1:\n    pts = [robot.measure(b).xyz for b in bs]\n    print(sorted(pts))"})}}
+                ],
+            },
+        ],
+    }
+    full_out, reason, _ = convert_record(rec, hybrid_py_escape=True)
+    assert full_out is not None and reason == "ok"
+    slices = slice_consistent_prefixes_from_trajectory(full_out)
+    assert len(slices) == 2
+    # Both slices share identical Turn-1 history (zero prefix-label conflict!)
+    assert slices[0]["messages"][2]["content"] == slices[1]["messages"][2]["content"]
+    assert slices[0]["images"] == ["img0.png"]
+    assert slices[1]["images"] == ["img0.png", "img1.png"]
+
+    train_p = tmp_path / "train.jsonl"
+    val_p = tmp_path / "val.jsonl"
+    train_p.write_text("\n".join(json.dumps(s) for s in slices) + "\n", encoding="utf-8")
+    # Put an overlapping image in val to verify real overlap detection (never hardcoded True!)
+    val_p.write_text(json.dumps({"id": "rd/val_1", "images": ["img0.png"], "messages": [{"role": "user", "content": "x"}, {"role": "assistant", "content": "y"}]}) + "\n", encoding="utf-8")
+    audit = audit_split_isolation(train_p, val_p)
+    assert audit["prefix_label_conflicts"] == 0
+    assert audit["train_eval_id_leaks"] == 0
+    assert audit["zero_l0_and_seed0_leakage"] is True
+    assert audit["train_val_image_overlap"] == 1
+    assert audit["zero_train_val_overlap"] is False

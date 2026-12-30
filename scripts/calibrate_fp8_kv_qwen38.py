@@ -17,22 +17,17 @@ from __future__ import annotations
 
 import argparse
 import json
-import math
 from pathlib import Path
 import re
 import sys
 from typing import Any, Mapping, Sequence
-
-import numpy as np
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from flashcua_rua._bootstrap import reject_dev_shm_path
-from flashcua_rua.stage2_perturbation import is_heldout_eval_episode
-
-FP8_E4M3_MAX: float = 448.0
+from flashcua_rua.config import is_heldout_eval_episode
 
 # FlashCUA mixed-precision exclusion patterns: preserve ViT grounding, embeddings, LM head, and MTP k=3 head in BF16.
 DEFAULT_IGNORE_PATTERNS: tuple[str, ...] = (
@@ -52,31 +47,6 @@ def validate_export_dir_path(out_dir: Path) -> None:
             f"Export model directory name must not contain 'sft' (got {out_dir.name!r}); "
             "use e.g. 'q38_fc_v4_fp8_calib_mtp'."
         )
-
-
-def compute_fp8_e4m3_scale(
-    samples: Sequence[np.ndarray],
-    *,
-    percentile: float = 99.9,
-    min_scale: float = 1e-6,
-) -> float:
-    """Compute a robust FP8 E4M3 quantization scale (`amax / 448.0`) from calibration tensors."""
-    if not samples:
-        raise ValueError("samples must be non-empty")
-    if not (50.0 <= float(percentile) <= 100.0):
-        raise ValueError(f"percentile must be in [50, 100], got {percentile!r}")
-    peaks: list[float] = []
-    for arr in samples:
-        a = np.abs(np.asarray(arr, dtype=np.float32)).reshape(-1)
-        a = a[np.isfinite(a)]
-        if a.size == 0:
-            continue
-        peaks.append(float(np.percentile(a, percentile)))
-    if not peaks:
-        return float(min_scale)
-    amax = max(peaks)
-    scale = amax / FP8_E4M3_MAX
-    return float(max(min_scale, scale))
 
 
 def load_clean_calibration_texts(
