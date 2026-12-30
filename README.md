@@ -12,6 +12,10 @@ Low-latency embodied **Robot-Use Agent (RUA)** harness & post-training codebase 
   - **Empirical Retention**: `Fast-RUA-SFT-Action` **`41.7% → 99.64%`** (`29,483 / 29,591`), `val` **`100.0%`** (`298 / 298`).
   - **Turn Mix**: **`~77.5%`** ultra-compact `«...»` macro-DSL (`~82 tok/turn`) + **`~22.5%`** lossless `«py!...»` for branching/math/recovery; `23.0%` causal `hold!=0`; `0` legacy residue.
 
+### 1.1 Verified `v4-hybrid` Stage-1 Full-Param SFT (`Qwen3.8-27B` + `bf16_mtp`, `LIBERO-Pro2 n=96`)
+- **`ep10` + `adaptive_keyframe` (`--thinking-mode off --max-tokens 2048`, `96/96` complete)**: **`SR = 29.2% (28/96)`** (`+2.1 pp` vs `full` `27.1%`, `+2.1 pp` vs official `27.08%` 96-ep reference, `+6.3 pp` vs H200 `A0_serial` `22.9%`), end-to-end wall **`P50 35.5 s / Mean 40.2 s / P90 60.5 s`** (**`5.07×`** vs H200 `A0_serial` `203.7 s`, **`7.24×`** vs official `291.0 s` reference), success wall **`P50 25.4 s / Mean 28.8 s / P90 40.9 s`**, **`0/96` `no_tool_call`**, wire `-3.6%` / visual tokens `-4.5%` (decode `23.6 s`, sim `11.1 s`, TTFT `3.2 s`, SAM3 `4.7 s`).
+- **In Progress**: Full `LIBERO-Pro2 n=339` (`full` & `adaptive_keyframe`) and official `max_turns=80` `RoboDojo official80-34` re-evaluations (after diagnosing `max_turns=40` truncation and fixing dual-arm `CodeAsGuard` + `thinking_mode="off"` escalation in `f9a35b5`/`bce43a6`) are currently running; see [`docs/QWEN38_FLASHCUA_RESULTS.md`](docs/QWEN38_FLASHCUA_RESULTS.md) §5.6.
+
 ### 2. Full Official `LIBERO-Pro2` `n=339` (`100%` Coverage) Paired Benchmark (`5kpro 6×TP1 bf16_mtp`)
 
 | Metric (`liberopro2_official_339ep.json`, `339/339` Complete) | **CTRL** (`v3 LoRA16+MTP`, no guard/router) | **Phase A Pure** (`v3 + <4 ms CodeAsGuard + TriSpeedRouter`) | **Delta** |

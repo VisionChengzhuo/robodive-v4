@@ -282,3 +282,31 @@ Paired evaluation of the unmodified `Qwen3.8-27B` base model (`bf16_mtp`, `--com
 **Factual Takeaways**:
 - **Zero-shot `«...»` syntax vs accuracy gap**: Base `Qwen3.8-27B` achieved `100%` episode-level `«...»` expansion compliance (`30/30` RoboDojo, `1,100` expansions; `96/96` LIBERO-Pro2, `2,735` expansions) and `3.94×–6.25×` end-to-end speedup, but zero-shot SR remained low (`3.3%` RoboDojo vs `9.1%` ref; `5.2%–9.4%` LIBERO-Pro2 vs `25.0%` post-SFT `v3_lora16`), confirming compact-protocol SFT (`v4-hybrid`) is required to preserve task accuracy.
 - **`adaptive_keyframe` ablation verdict**: Verified lossless on SR (`+4.2 pp` vs `full`, fixing the `-3.3 pp` SR drop of legacy `homography_delta`) while reducing wire bytes `-6.3%`, visual tokens `-8.3%`, TTFT `-7.4%`, and `P90` `-3.3 s`. On single-arm LIBERO-Pro2, `skip` triggered on only `4/398` (`1.0%`) frames because the arm moves almost every turn, and mean wall rose `+5.1 s` due to LLM decode variance — reinforcing that LLM decode (`~72%` of total wall clock) is the primary latency bottleneck to address via `v4-hybrid` SFT and `fp8_calib_mtp`.
+
+### 5.6 Lossless `v4-hybrid` Stage-1 Full-Param SFT (`ep05` / `ep10`, Yinhe H200 `4×TP1 bf16_mtp`, Phase A Pure)
+
+Full-parameter SFT on `Qwen3.8-27B` with the lossless `v4-hybrid` protocol (`1.0 ep`, `504` steps, `eval_loss: 0.2408 (0.5 ep) -> 0.2200 (1.0 ep)`, 15 native `mtp.*` tensors grafted cleanly with verified live `Mean acceptance length = 3.01–3.42`):
+
+#### LIBERO-Pro2 `n=96` (`liberopro2_official_96ep_stratified.json`, `100%` Coverage)
+
+| Run (`bf16_mtp`, Phase A Pure, `--thinking-mode off --max-tokens 2048`) | R2 Mode | Coverage | SR | All-Ep Wall `P50 / Mean / P90` (s) | Success Wall `P50 / Mean / P90` (s) | Mean Decode / Sim / TTFT / SAM3 (s) | Wire (KB) / VisTok | `no_tool_call` |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| Base `Qwen3.8-27B` (`#40`) | `full` | `96/96` | `5.2% (5/96)` | `46.5 / 51.7 / 84.0` | `24.6 / 24.3 / 26.8` | `35.7 / 7.9 / 2.7 / 2.3` | `175.8 / 1,168` | — |
+| `v4-hybrid ep05` (`adaptive_turn1`, pre-fix) | `full` | `96/96` | `17.7% (17/96)` | `39.0 / 44.1 / 65.7` (`4.62×` vs `A0`) | `26.6 / 29.5 / 33.6` | `26.6 / 11.3 / 3.6 / 3.6` | `639.1 / 4,433` | `14/96` |
+| **`v4-hybrid ep10` (`notk2`, fixed)** | `full` | `96/96` | **`27.1% (26/96)`** | **`34.6 / 40.1 / 63.7`** (`5.08×` vs `A0`, `7.26×` vs `5kpro` ref) | **`24.1 / 25.2 / 28.4`** (`5.61×`) | `23.4 / 11.6 / 3.2 / 4.0` | `668.8 / 4,674` | **`0/96`** |
+| **`v4-hybrid ep10` (`notk2_ak`, fixed)** | **`adaptive_keyframe`** | `96/96` | **`29.2% (28/96, +2.1 pp)`** | **`35.5 / 40.2 / 60.5`** (`5.07×` vs `A0`, `7.24×` vs `5kpro` ref) | `25.4 / 28.8 / 40.9` | `23.6 / 11.1 / 3.2 / 4.7` | **`644.9 (-3.6%) / 4,463 (-4.5%)`** | **`0/96`** |
+
+- **`LIBERO-Pro2` Verdict**: `v4-hybrid ep10` with `adaptive_keyframe` reached **`29.2% (28/96)`** (`+2.1 pp` over `full`, `+2.1 pp` over the official `27.08%` 96-ep reference, `+6.3 pp` over H200 `A0_serial` `22.9%`) at **`40.2 s` mean / `35.5 s` P50 / `60.5 s` P90** (`5.07×` vs H200 `A0_serial` `203.7 s`, `7.24×` vs official `291.0 s` reference) with **`0/96` `no_tool_call`**. Full `n=339` official paired benchmarks (`full` and `adaptive_keyframe`) are currently running.
+
+#### RoboDojo `official80-34` Diagnostic Runs (`max_turns=40` Truncation Caught & Fixed; Official `max_turns=80` Re-Evals Running)
+
+| Run (`robodojo_official80_34.json`, `bf16_mtp`, `max_turns=40` pre-fix) | Coverage | SR | All-Ep Wall `P50 / Mean / P90` (s) | Success Wall `P50 / Mean / P90` (s) | `no_tool_call` | `turn_limit` (`40`) |
+|---|---:|---:|---:|---:|---:|---:|
+| `v4-hybrid ep05` (`notk2`, `max_turns=40`) | `30/34` | `3.3% (1/30)` (`2.9%` of 34) | `153.2 / 154.4 / 229.1` | `68.1` (`n=1`) | **`0/30`** | `21/30` (`70.0%`) |
+| `v4-hybrid ep10` (`notk2`, `max_turns=40`) | `31/34` | `6.5% (2/31)` (`5.9%` of 34) | `164.6 / 171.8 / 249.9` | `115.8 / 115.8 / 129.1` | **`0/31`** | `11/31` (`35.5%`) |
+
+- **Three Root Causes Diagnosed & Fixed (`f9a35b5`, `bce43a6`)**:
+  1. **Implicit `<think>` escalation under `thinking_mode="off"`** (`f9a35b5`): Fixed `resolve_turn_thinking` / `_update_retry_escalation` so `thinking_mode="off"` never escalates into OOD `<think>` (eliminated `no_tool_call` from `9/28` down to **`0/31`** on RoboDojo and **`0/96`** on LIBERO-Pro2), plus dual-arm nudge text and v4 primitive AST whitelist.
+  2. **Protocol mismatch (`max_turns=40` vs official `80`) & dual-arm `CodeAsGuard` false triggers (`prop=72`)** (`bce43a6`): Official `robodojo_official80_34` baselines (`v85` `26.47%` / `v353` `20.59%`) average `57.3–64.3` turns, so `max_turns=40` prematurely truncated `35.5%–70.0%` of episodes. Fixed dual-arm `hold_map` / TCP isolation and `blocked_streak_threshold=2` in `CodeAsGuard`.
+  3. **Cross-turn `«py!»` `NameError` in SFT data builder** (`bce43a6`): Added static AST free-variable analysis in `scripts/build_flashcua_sft_data.py` to retroactively keep earlier defining turns as lossless `«py!...»` when referenced by later `«py!...»` blocks (zero valid trajectory drops) and filter malformed `robot.find(cam, query, at=...)` signatures.
+- **Status**: Official `max_turns=80` RoboDojo 34 re-evaluations (`ep10` without guard and with fixed dual-arm `CodeAsGuard + adaptive_keyframe`) are currently running to measure true `v4-hybrid ep10` RoboDojo SR against the `30%` Stage-1 gate.
