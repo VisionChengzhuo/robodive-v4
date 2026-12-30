@@ -15,6 +15,8 @@ import sys
 sys.dont_write_bytecode = True
 
 import argparse
+import importlib.util
+import json
 from pathlib import Path
 import shlex
 import subprocess
@@ -39,6 +41,7 @@ DEFAULT_REMOTE_REPO = Path("/mnt/project/humanoid-vla/tcz/flashcua_rua")
 DEFAULT_WORKSPACE_ID = "696563"
 DEFAULT_RESOURCE_ID = "quotam1od1nmgo75"
 HARD_MAX_H200_GPUS = 16
+DEFAULT_OWN_PREFIXES = "fc-,flashcua"
 
 
 def _reject_shm(val: str, label: str) -> str:
@@ -127,6 +130,70 @@ def build_entry_command(args: argparse.Namespace) -> str:
     return " ".join(shlex.quote(p) for p in parts)
 
 
+
+def parse_own_prefixes(raw: str) -> tuple[str, ...]:
+    return tuple(tok.strip().lower() for tok in (raw or "").split(",") if tok.strip())
+
+
+def compute_prefix_guardrail(
+    jobs: Sequence[dict],
+    requested_gpus: int,
+    *,
+    own_prefixes: Sequence[str],
+    resource_id: str = DEFAULT_RESOURCE_ID,
+    hard_cap: int = HARD_MAX_H200_GPUS,
+    gpu_counter=None,
+) -> dict:
+    """Compute our project H200 concurrency vs hard cap (<= 16), separating other projects."""
+    if requested_gpus < 0 or requested_gpus > hard_cap:
+        raise ValueError(f"Requested GPUs ({requested_gpus}) must be in [0, {hard_cap}].")
+    prefixes = tuple(p.lower() for p in own_prefixes if p)
+    own_gpus = 0
+    own_jobs = []
+    other_jobs = []
+    for j in jobs:
+        rid = j.get("resource_id") or j.get("ResourceId") or ""
+        if resource_id and rid and rid != resource_id:
+            continue
+        g = int(gpu_counter(j) if gpu_counter is not None else (j.get("gpus") or j.get("request_gpu") or 0))
+        dname = str(j.get("display_name") or "")
+        entry = {
+            "job_id": j.get("job_id"),
+            "display_name": dname,
+            "status": j.get("status"),
+            "gpus": g,
+        }
+        if not prefixes or any(dname.lower().startswith(pref) for pref in prefixes):
+            own_gpus += g
+            own_jobs.append(entry)
+        else:
+            other_jobs.append(entry)
+    projected = own_gpus + requested_gpus
+    return {
+        "allowed": projected <= hard_cap,
+        "own_prefixes": list(prefixes),
+        "own_active_gpus": own_gpus,
+        "requested_gpus": requested_gpus,
+        "projected_gpus": projected,
+        "hard_cap_gpus": hard_cap,
+        "active_jobs": own_jobs,
+        "other_account_jobs": other_jobs,
+    }
+
+
+def _load_yinhe_submit_module():
+    if not YINHE_SUBMIT_SCRIPT.is_file():
+        raise FileNotFoundError(
+            f"Yinhe DLC wrapper not found at {YINHE_SUBMIT_SCRIPT}; run this command on dsw-8gpu."
+        )
+    spec = importlib.util.spec_from_file_location("_yinhe_dlc_submit", str(YINHE_SUBMIT_SCRIPT))
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"Unable to load {YINHE_SUBMIT_SCRIPT}")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def _run_yinhe_cli(cli_args: Sequence[str]) -> int:
     if not YINHE_SUBMIT_SCRIPT.is_file():
         raise FileNotFoundError(
@@ -143,6 +210,11 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     ap.add_argument("--workspace-id", default=DEFAULT_WORKSPACE_ID)
     ap.add_argument("--resource-id", default=DEFAULT_RESOURCE_ID)
+    ap.add_argument(
+        "--own-prefixes",
+        default=DEFAULT_OWN_PREFIXES,
+        help="Comma-separated DisplayName prefixes counted toward our 16-GPU cap (empty=all account jobs)",
+    )
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     sub.add_parser("active", help="Check active H200 GPU usage vs 16-GPU cap")
@@ -217,8 +289,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = _build_parser().parse_args(raw)
     base_cli = ["--workspace-id", args.workspace_id, "--resource-id", args.resource_id]
 
+    own_prefixes = parse_own_prefixes(args.own_prefixes)
     if args.cmd == "active":
-        return _run_yinhe_cli([*base_cli, "active"])
+        mod = _load_yinhe_submit_module()
+        jobs = mod.list_active_jobs(workspace_id=args.workspace_id, all_users=False)
+        info = compute_prefix_guardrail(
+            jobs,
+            0,
+            own_prefixes=own_prefixes,
+            resource_id=args.resource_id,
+            gpu_counter=mod._job_gpu_count,
+        )
+        print(json.dumps(info, indent=2))
+        return 0
     if args.cmd == "status":
         return _run_yinhe_cli([*base_cli, "status", args.job_id])
     if args.cmd == "logs":
@@ -238,35 +321,47 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
 
     entry_cmd = build_entry_command(args)
-    submit_cli = [
-        *base_cli,
-        "submit",
-        "--name",
-        args.name,
-        "--gpus",
-        str(args.gpus),
-        "--pods",
-        str(args.pods),
-        "--max-runtime-min",
-        str(args.max_runtime_min),
-        "--priority",
-        str(args.priority),
-        "--command",
-        entry_cmd,
-    ]
+    if args.dry_run and not YINHE_SUBMIT_SCRIPT.is_file():
+        print(
+            f"[DRY-RUN submit_yinhe_h200] workspace={args.workspace_id} resource={args.resource_id} "
+            f"gpus={args.gpus} pods={args.pods} name={args.name}\ncommand: {entry_cmd}"
+        )
+        return 0
+
+    mod = _load_yinhe_submit_module()
+    jobs = mod.list_active_jobs(workspace_id=args.workspace_id, all_users=False)
+    guard = compute_prefix_guardrail(
+        jobs,
+        total_gpus,
+        own_prefixes=own_prefixes,
+        resource_id=args.resource_id,
+        gpu_counter=mod._job_gpu_count,
+    )
+    if not guard["allowed"]:
+        print(json.dumps({"error": "H200_GUARDRAIL_EXCEEDED", **guard}, indent=2), file=sys.stderr)
+        return 2
+
+    body = mod.build_job_body(
+        name=args.name,
+        command=entry_cmd,
+        gpus_per_pod=args.gpus,
+        pod_count=args.pods,
+        workspace_id=args.workspace_id,
+        resource_id=args.resource_id,
+        max_running_minutes=args.max_runtime_min,
+        priority=args.priority,
+    )
     if args.dry_run:
-        if not YINHE_SUBMIT_SCRIPT.is_file():
-            print(
-                f"[DRY-RUN submit_yinhe_h200] workspace={args.workspace_id} resource={args.resource_id} "
-                f"gpus={args.gpus} pods={args.pods} name={args.name}\ncommand: {entry_cmd}"
-            )
-            return 0
-        submit_cli.append("--dry-run")
-    if args.wait:
-        submit_cli.extend(["--wait", "--poll-s", str(args.poll_s)])
-    if not args.wait and args.poll_s != 15:
-        submit_cli.extend(["--poll-s", str(args.poll_s)])
-    return _run_yinhe_cli(submit_cli)
+        print(json.dumps({"dry_run": True, "guardrail": guard, "body": body}, indent=2))
+        return 0
+
+    proc = mod._run_pai(["dlc", "job", "submit", "--body-json", json.dumps(body), "-o", "json"])
+    res = mod._extract_json(proc.stdout)
+    jid = res.get("job_id") or res.get("JobId") if isinstance(res, dict) else None
+    print(json.dumps({"submitted": True, "job_id": jid, "guardrail": guard, "response": res}, indent=2))
+    if args.wait and jid:
+        return _run_yinhe_cli([*base_cli, "wait", str(jid), "--poll-s", str(args.poll_s)])
+    return 0
 
 
 if __name__ == "__main__":
