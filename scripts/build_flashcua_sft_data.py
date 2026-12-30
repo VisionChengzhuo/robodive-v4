@@ -1441,6 +1441,82 @@ def _sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+def _check_single_image_strict(path_str: str) -> tuple[str, str | None]:
+    """Strictly decode an image with ``LOAD_TRUNCATED_IMAGES=False`` and ``im.load()``."""
+    from PIL import Image, ImageFile
+
+    ImageFile.LOAD_TRUNCATED_IMAGES = False
+    p = Path(path_str)
+    if not p.is_file():
+        return path_str, "missing_file"
+    try:
+        if p.stat().st_size <= 0:
+            return path_str, "empty_file"
+        with Image.open(p) as im:
+            im.load()
+        return path_str, None
+    except Exception as exc:
+        return path_str, f"{type(exc).__name__}:{exc}"
+
+
+def verify_and_purge_corrupt_images(
+    jsonl_path: Path,
+    *,
+    max_workers: int = 16,
+) -> dict[str, Any]:
+    """Scan all unique images referenced by ``jsonl_path`` with strict PIL decode and purge bad records."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    unique_imgs: set[str] = set()
+    with jsonl_path.open("r", encoding="utf-8") as fin:
+        for ln in fin:
+            ln = ln.strip()
+            if not ln:
+                continue
+            rec = json.loads(ln)
+            for img in rec.get("images") or []:
+                if isinstance(img, str) and img.strip():
+                    unique_imgs.add(img)
+
+    bad_images: dict[str, str] = {}
+    if unique_imgs:
+        workers = max(1, min(int(max_workers), len(unique_imgs)))
+        with ThreadPoolExecutor(max_workers=workers) as ex:
+            for img_p, err in ex.map(_check_single_image_strict, sorted(unique_imgs)):
+                if err is not None:
+                    bad_images[img_p] = err
+
+    purged_records = 0
+    kept_records = 0
+    if bad_images:
+        tmp_path = jsonl_path.parent / f".{jsonl_path.name}.pilclean.tmp"
+        with jsonl_path.open("r", encoding="utf-8") as fin, tmp_path.open("w", encoding="utf-8") as fout:
+            for ln in fin:
+                s = ln.strip()
+                if not s:
+                    continue
+                rec = json.loads(s)
+                imgs = rec.get("images") or []
+                if any(str(img) in bad_images for img in imgs):
+                    purged_records += 1
+                    continue
+                fout.write(s + "\n")
+                kept_records += 1
+        tmp_path.replace(jsonl_path)
+    else:
+        with jsonl_path.open("r", encoding="utf-8") as fin:
+            kept_records = sum(1 for ln in fin if ln.strip())
+
+    return {
+        "pil_full_decode_verified": True,
+        "pil_unique_images_checked": len(unique_imgs),
+        "pil_bad_image_count": len(bad_images),
+        "pil_purged_records": purged_records,
+        "kept_records": kept_records,
+        "bad_images_sample": dict(list(bad_images.items())[:20]),
+    }
+
+
 def process_split(
     src_paths: Sequence[Path],
     dst_path: Path,
@@ -1449,6 +1525,8 @@ def process_split(
     allowed_benchmarks: frozenset[str] | None,
     max_records: int = 0,
     hybrid_py_escape: bool = False,
+    verify_images: bool = True,
+    verify_workers: int = 16,
 ) -> dict[str, Any]:
     reasons = Counter()
     benches = Counter()
@@ -1508,12 +1586,30 @@ def process_split(
                         wire_tool_chars += stats["wire_tool_chars"]
                         fc_action_chars += stats["fc_action_chars"]
                         fc_chars += stats["fc_chars"]
+    pil_stats = (
+        verify_and_purge_corrupt_images(dst_path, max_workers=verify_workers)
+        if verify_images
+        else {
+            "pil_full_decode_verified": False,
+            "pil_unique_images_checked": 0,
+            "pil_bad_image_count": 0,
+            "pil_purged_records": 0,
+            "kept_records": total_ok,
+            "bad_images_sample": {},
+        }
+    )
+    if verify_images:
+        total_ok = int(pil_stats["kept_records"])
     return {
         "src_files": [str(p) for p in src_paths],
         "out_file": str(dst_path),
         "sha256": _sha256_file(dst_path),
         "total_in": total_in,
         "total_ok": total_ok,
+        "pil_full_decode_verified": pil_stats["pil_full_decode_verified"],
+        "pil_unique_images_checked": pil_stats["pil_unique_images_checked"],
+        "pil_bad_image_count": pil_stats["pil_bad_image_count"],
+        "pil_purged_records": pil_stats["pil_purged_records"],
         "conversion_rate": round(total_ok / max(1, total_in), 4),
         "assistant_turns_total": assistant_turns_total,
         "hold_nonzero_turns_total": hold_nonzero_turns_total,
@@ -1656,6 +1752,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("--no-state-header", action="store_true", help="Omit <state>...</state> header")
     ap.add_argument("--max-train", type=int, default=0, help="Optional cap on input train lines (0=all)")
     ap.add_argument("--max-val", type=int, default=0, help="Optional cap on input val lines (0=all)")
+    ap.add_argument("--no-verify-images", action="store_true", help="Skip strict PIL full-decode image verification (not recommended)")
+    ap.add_argument("--verify-workers", type=int, default=16, help="Threads for PIL full-decode image verification")
     args = ap.parse_args(argv)
 
     out_dir = Path(args.out_dir).expanduser().resolve()
@@ -1666,12 +1764,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     allowed_benches = frozenset(b.strip().lower() for b in args.benchmarks.split(",") if b.strip()) or None
     include_state = not args.no_state_header
 
+    verify_imgs = not bool(args.no_verify_images)
     train_stats = process_split(
         [Path(p) for p in args.train_src],
         out_dir / "train.jsonl",
         include_state_header=include_state,
         allowed_benchmarks=allowed_benches,
         max_records=args.max_train,
+        verify_images=verify_imgs,
+        verify_workers=args.verify_workers,
     )
     val_stats = None
     if args.val_src:
@@ -1681,6 +1782,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             include_state_header=include_state,
             allowed_benchmarks=allowed_benches,
             max_records=args.max_val,
+            verify_images=verify_imgs,
+            verify_workers=args.verify_workers,
         )
 
     iso_audit = audit_split_isolation(
@@ -1692,6 +1795,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         "protocol": "flashcua_rua_v3",
         "include_state_header": include_state,
         "allowed_benchmarks": sorted(allowed_benches) if allowed_benches else None,
+        "pil_full_decode_verified": bool(
+            train_stats.get("pil_full_decode_verified")
+            and (val_stats is None or val_stats.get("pil_full_decode_verified"))
+        ),
+        "pil_bad_image_count": int(train_stats.get("pil_bad_image_count", 0))
+        + int((val_stats or {}).get("pil_bad_image_count", 0)),
         "train": train_stats,
         "val": val_stats,
         "isolation_audit": iso_audit,

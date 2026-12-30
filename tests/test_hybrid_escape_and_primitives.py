@@ -251,3 +251,57 @@ def test_p04_whole_trajectory_slicing_and_real_isolation_audit(tmp_path: Path) -
     assert audit["zero_l0_and_seed0_leakage"] is True
     assert audit["train_val_image_overlap"] == 1
     assert audit["zero_train_val_overlap"] is False
+
+
+def test_pil_full_decode_purges_zero_byte_corrupt_image_in_default_pipeline(tmp_path: Path) -> None:
+    import json
+    from PIL import Image
+    from scripts.build_flashcua_sft_data import main as build_main
+
+    good_img = tmp_path / "good.png"
+    Image.new("RGB", (32, 32), color=(10, 120, 200)).save(good_img)
+    bad_img = tmp_path / "corrupt_zero.jpg"
+    bad_img.write_bytes(b"")
+
+    def _make_rec(rid: str, img_p: Path) -> dict:
+        return {
+            "id": rid,
+            "images": [str(img_p)],
+            "meta": {"benchmark": "libero", "dual_arm": False, "layout": 2, "seed": 3},
+            "messages": [
+                {"role": "system", "content": "Role: Robot agent."},
+                {"role": "user", "content": "<image> Pick cup."},
+                {
+                    "role": "assistant",
+                    "tool_calls": [
+                        {
+                            "id": "c1",
+                            "type": "function",
+                            "function": {
+                                "name": "python",
+                                "arguments": json.dumps({"code": "robot.goto((0.2, 0.1, 0.3))"}),
+                            },
+                        }
+                    ],
+                },
+            ],
+        }
+
+    src = tmp_path / "raw_train.jsonl"
+    src.write_text(
+        json.dumps(_make_rec("lp/good_1", good_img)) + "\n"
+        + json.dumps(_make_rec("lp/bad_0byte", bad_img)) + "\n",
+        encoding="utf-8",
+    )
+    out_dir = tmp_path / "out_sft"
+    rc = build_main(["--train-src", str(src), "--out-dir", str(out_dir)])
+    assert rc == 0
+
+    manifest = json.loads((out_dir / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["pil_full_decode_verified"] is True
+    assert manifest["pil_bad_image_count"] == 1
+    assert manifest["train"]["pil_purged_records"] == 1
+    assert manifest["train"]["total_ok"] == 1
+
+    lines = [json.loads(ln) for ln in (out_dir / "train.jsonl").read_text(encoding="utf-8").splitlines() if ln.strip()]
+    assert len(lines) == 1 and lines[0]["id"] == "lp/good_1"

@@ -2,7 +2,7 @@
 
 Date: 2026-12-29 (CST)  
 Model: `Qwen3.8-27B` (`model_type=qwen3_5`, `262144` max context, 15 native `mtp.*` weights with `mtp_num_hidden_layers=1`)  
-Test Gate: `318 / 318` `pytest` passed (`python3 -m pytest -q`), `0` A800 GPUs used.
+Test Gate: `319 / 319` `pytest` passed (`python3 -m pytest -q`), `0` A800 GPUs used.
 
 ---
 
