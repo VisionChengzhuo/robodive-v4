@@ -296,7 +296,24 @@ Full-parameter SFT on `Qwen3.8-27B` with the lossless `v4-hybrid` protocol (`1.0
 | **`v4-hybrid ep10` (`notk2`, fixed)** | `full` | `96/96` | **`27.1% (26/96)`** | **`34.6 / 40.1 / 63.7`** (`5.08×` vs `A0`, `7.26×` vs `5kpro` ref) | **`24.1 / 25.2 / 28.4`** (`5.61×`) | `23.4 / 11.6 / 3.2 / 4.0` | `668.8 / 4,674` | **`0/96`** |
 | **`v4-hybrid ep10` (`notk2_ak`, fixed)** | **`adaptive_keyframe`** | `96/96` | **`29.2% (28/96, +2.1 pp)`** | **`35.5 / 40.2 / 60.5`** (`5.07×` vs `A0`, `7.24×` vs `5kpro` ref) | `25.4 / 28.8 / 40.9` | `23.6 / 11.1 / 3.2 / 4.7` | **`644.9 (-3.6%) / 4,463 (-4.5%)`** | **`0/96`** |
 
-- **`LIBERO-Pro2` Verdict**: `v4-hybrid ep10` with `adaptive_keyframe` reached **`29.2% (28/96)`** (`+2.1 pp` over `full`, `+2.1 pp` over the official `27.08%` 96-ep reference, `+6.3 pp` over H200 `A0_serial` `22.9%`) at **`40.2 s` mean / `35.5 s` P50 / `60.5 s` P90** (`5.07×` vs H200 `A0_serial` `203.7 s`, `7.24×` vs official `291.0 s` reference) with **`0/96` `no_tool_call`**. Full `n=339` official paired benchmarks (`full` and `adaptive_keyframe`) are currently running.
+- **`LIBERO-Pro2` Verdict**: `v4-hybrid ep10` with `adaptive_keyframe` reached **`29.2% (28/96)`** (`+2.1 pp` over `full`, `+2.1 pp` over the official `27.08%` 96-ep reference, `+6.3 pp` over H200 `A0_serial` `22.9%`) at **`40.2 s` mean / `35.5 s` P50 / `60.5 s` P90** (`5.07×` vs H200 `A0_serial` `203.7 s`, `7.24×` vs official `291.0 s` reference) with **`0/96` `no_tool_call`**. #### Full Official `LIBERO-Pro2` `n=339` (`liberopro2_official_339ep.json`, `339/339` = `100%` Coverage)
+
+Evaluated `v4-hybrid ep10` (`--r2-mode full --thinking-mode off --max-tokens 2048 --compact-prompt --raw-flashcua-no-tools --code-as-guard`, `bf16_mtp`, `0` missing / `0` corrupt):
+
+- **Overall**: **`SR = 28.32% (96 / 339)`** (`+7.08 pp` vs prior `v3 LoRA16` Phase A Pure `21.24% (72/339)` on `n=339`), **`0/339` `no_tool_call`** (`episode_over=329, error=9, turn_limit=1`).
+- **End-to-End Wall Clock**: All 339 eps **`P50 = 34.80 s / Mean = 37.95 s / P90 = 57.96 s`** (`5.37×` vs H200 `A0_serial` `203.7 s`, `7.67×` vs official `291.0 s` reference); Success 96 eps **`P50 = 23.40 s / Mean = 25.37 s / P90 = 30.35 s`** (`5.57×` vs `A0_serial` `141.3 s`).
+- **Stage Breakdown (Mean)**: `LLM Decode = 22.09 s`, `Sim Exec = 10.70 s`, `SAM3 = 3.97 s`, `AttachEncode = 0.35 s`, `TTFT = 0.21 s` (`n=330`), `Mean Turns = 13.53`.
+- **Live Native `bf16_mtp` (`k=3`)**: **`Mean acceptance length = 3.27`** (median `3.26`, range `2.52–4.00`, `n=1,148` engine samples), **`Avg Draft acceptance rate = 75.6%`**.
+
+| Suite (`h200_q38_v4_hybrid_ep10_lp2_339_phaseA_notk2`) | N | Success | SR | Mean Wall (s) | Success Mean Wall (s) |
+|---|---:|---:|---:|---:|---:|
+| `libero_spatial` | 84 | 24 | **28.57%** | 31.78 | 25.62 |
+| `libero_object` | 86 | 45 | **52.33%** | 29.68 | 26.37 |
+| `libero_goal` | 85 | 23 | **27.06%** | 36.56 | 21.36 |
+| `libero_10` (Long-Horizon) | 84 | 4 | **4.76%** | 53.99 | 35.60 |
+| **Total (`100%` Coverage)** | **339** | **96** | **28.32%** | **37.95** | **25.37** |
+
+*(Paired `n=339` `--r2-mode adaptive_keyframe` and `n=96` `--no-code-as-guard` ablation runs are currently queued/running.)*
 
 #### RoboDojo `official80-34` Diagnostic Runs (`max_turns=40` Truncation Caught & Fixed; Official `max_turns=80` Re-Evals Running)
 
