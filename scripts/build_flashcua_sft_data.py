@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import builtins
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -1084,6 +1085,98 @@ def _extract_assistant_code(msg: Mapping[str, Any]) -> tuple[str | None, bool, s
     return code, False, "python"
 
 
+_KERNEL_AND_BUILTIN_NAMES: frozenset[str] = frozenset(dir(builtins)) | frozenset(
+    {
+        "robot", "left_robot", "right_robot", "np", "numpy", "math", "cv2", "time",
+        "json", "re", "os", "sys", "PIL", "Image", "collections", "itertools",
+        "functools", "scipy", "overlay", "View", "True", "False", "None",
+    }
+)
+
+
+def _ast_defined_and_free_names(code: str) -> tuple[set[str], set[str]]:
+    """Return ``(top_level_defined_names, free_loaded_names)`` for a Python snippet."""
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        return set(), set()
+
+    defined: set[str] = set()
+    loaded: set[str] = set()
+    local_scoped: set[str] = set()
+
+    def _collect_targets(node: ast.AST, out: set[str]) -> None:
+        if isinstance(node, ast.Name):
+            out.add(node.id)
+        elif isinstance(node, (ast.Tuple, ast.List)):
+            for elt in node.elts:
+                _collect_targets(elt, out)
+        elif isinstance(node, ast.Starred):
+            _collect_targets(node.value, out)
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            for tgt in node.targets:
+                _collect_targets(tgt, defined)
+        elif isinstance(node, (ast.AugAssign, ast.AnnAssign)):
+            _collect_targets(node.target, defined)
+        elif isinstance(node, (ast.For, ast.AsyncFor)):
+            _collect_targets(node.target, defined)
+        elif isinstance(node, (ast.With, ast.AsyncWith)):
+            for item in node.items:
+                if item.optional_vars is not None:
+                    _collect_targets(item.optional_vars, defined)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            defined.add(node.name)
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                for a in (*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs):
+                    local_scoped.add(a.arg)
+                if node.args.vararg:
+                    local_scoped.add(node.args.vararg.arg)
+                if node.args.kwarg:
+                    local_scoped.add(node.args.kwarg.arg)
+        elif isinstance(node, ast.Lambda):
+            for a in (*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs):
+                local_scoped.add(a.arg)
+        elif isinstance(node, ast.comprehension):
+            _collect_targets(node.target, local_scoped)
+        elif isinstance(node, ast.ExceptHandler) and node.name:
+            local_scoped.add(node.name)
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                defined.add(alias.asname or alias.name.split(".")[0])
+        elif isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                if alias.name != "*":
+                    defined.add(alias.asname or alias.name)
+        elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+            loaded.add(node.id)
+
+    free = loaded - defined - local_scoped - _KERNEL_AND_BUILTIN_NAMES
+    return defined, free
+
+
+def _has_invalid_find_signature(code: str) -> bool:
+    """Detect malformed ``robot.find(cam, query, at=...)`` / ``box=...`` conflicts."""
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        return False
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "find"
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id in ("robot", "left_robot", "right_robot")
+        ):
+            kw_names = {kw.arg for kw in node.keywords if kw.arg}
+            has_loc = ("at" in kw_names) or ("box" in kw_names)
+            if has_loc and (len(node.args) >= 2 or "query" in kw_names or "text" in kw_names):
+                return True
+    return False
+
+
 def _wrap_hybrid_py_escape(code: str, *, dual_arm: bool) -> tuple[str | None, list[str], str]:
     """Losslessly wrap complex Python (branching/math/recovery) in «py!...» and round-trip verify."""
     cleaned = (code or "").strip()
@@ -1093,6 +1186,8 @@ def _wrap_hybrid_py_escape(code: str, *, dual_arm: bool) -> tuple[str | None, li
         ast.parse(cleaned)
     except SyntaxError as exc:
         return None, [], f"py_syntax_err:{exc.msg}"
+    if _has_invalid_find_signature(cleaned):
+        return None, [], "invalid_find_sig"
     if "»" in cleaned:
         # Rare guillemet inside comment/string: sanitize to ASCII `>>` and re-parse
         sanitized = cleaned.replace("»", ">>")
@@ -1166,6 +1261,9 @@ def convert_record(
     ep_sym_env: dict[str, ast.AST] = {}
     ep_obj_env: dict[str, Any] = {}
     pending_bindings: list[tuple[str, str, int]] = []
+    defined_in_py: set[str] = set()
+    dsl_turn_defs: dict[str, tuple[int, str, str, set[str], set[str]]] = {}
+    promoted_py_turns = 0
 
     for msg in orig_msgs:
         role = str(msg.get("role") or "")
@@ -1269,6 +1367,32 @@ def convert_record(
                 out_content = f"{hdr}\n{fc_text}"
             else:
                 out_content = fc_text
+            msg_idx_out = len(new_msgs)
+            if hybrid_py_escape and not is_finish and kind != "already_flashcua":
+                turn_defs, turn_free = _ast_defined_and_free_names(code)
+                if fc_text.startswith("«py!"):
+                    # Retroactively promote any earlier pure-DSL defining turns referenced by this «py!» block
+                    queue_vars = set(turn_free) - defined_in_py
+                    promoted_idxs: set[int] = set()
+                    while queue_vars:
+                        v = queue_vars.pop()
+                        info = dsl_turn_defs.get(v)
+                        if info is None:
+                            continue
+                        p_idx, p_code, p_hdr, p_defs, p_free = info
+                        if p_idx not in promoted_idxs:
+                            p_fc, _, p_err = _wrap_hybrid_py_escape(p_code, dual_arm=dual_arm)
+                            if p_fc is not None:
+                                new_msgs[p_idx]["content"] = f"{p_hdr}\n{p_fc}" if p_hdr else p_fc
+                                promoted_idxs.add(p_idx)
+                                promoted_py_turns += 1
+                                defined_in_py.update(p_defs)
+                                queue_vars.update(p_free - defined_in_py)
+                    defined_in_py.update(turn_defs)
+                elif turn_defs:
+                    hdr_str = hdr if include_state_header else ""
+                    for d_name in turn_defs:
+                        dsl_turn_defs[d_name] = (msg_idx_out, code, hdr_str, turn_defs, turn_free)
             fc_chars_total += len(out_content)
             prims_all.extend(cur_prims)
             new_msgs.append({"role": "assistant", "content": out_content})

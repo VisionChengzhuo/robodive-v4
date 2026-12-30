@@ -160,3 +160,42 @@ def test_convert_record_hybrid_zero_drop_and_clean_prompt() -> None:
     assert "«py!\n" in asst_msgs[1]
     ast.parse(compile_ril_or_python(asst_msgs[0], dual_arm=True))
     ast.parse(compile_ril_or_python(asst_msgs[1], dual_arm=True))
+
+
+def test_hybrid_py_escape_promotes_defining_turn_and_filters_invalid_find() -> None:
+    import json
+    from scripts.build_flashcua_sft_data import convert_record, _has_invalid_find_signature
+
+    assert _has_invalid_find_signature("robot.find('head', 'head', at=(100, 120))") is True
+    assert _has_invalid_find_signature("robot.find('head', at=(100, 120))") is False
+    assert _has_invalid_find_signature("robot.find('head', 'red cup')") is False
+
+    rec = {
+        "id": "rd/cross_turn_var",
+        "images": [],
+        "meta": {"benchmark": "robodojo", "dual_arm": True},
+        "messages": [
+            {"role": "system", "content": "Role: Robot agent."},
+            {"role": "user", "content": "Sort the blocks."},
+            {
+                "role": "assistant",
+                "tool_calls": [
+                    {"id": "c1", "type": "function", "function": {"name": "python", "arguments": json.dumps({"code": "bs = robot.find('head', 'block')"})}}
+                ],
+            },
+            {"role": "tool", "content": "Found 2 masks"},
+            {
+                "role": "assistant",
+                "tool_calls": [
+                    {"id": "c2", "type": "function", "function": {"name": "python", "arguments": json.dumps({"code": "if len(bs) > 1:\n    pts = [robot.measure(b).xyz for b in bs]\n    print(sorted(pts))"})}}
+                ],
+            },
+        ],
+    }
+    out, reason, _ = convert_record(rec, hybrid_py_escape=True)
+    assert out is not None and reason == "ok", f"unexpected reason={reason}"
+    # Turn 1 must be retroactively promoted to «py!...» so `bs` is defined for Turn 2!
+    t1 = out["messages"][2]["content"]
+    t2 = out["messages"][4]["content"]
+    assert "«py!" in t1 and "bs = robot.find" in t1
+    assert "«py!" in t2 and "len(bs)" in t2

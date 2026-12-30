@@ -263,6 +263,7 @@ class CodeAsGuard:
         epoch_ctrl: EpochController | None = None,
         stall_min_mm: float = 2.5,
         stall_cmd_min_mm: float = 30.0,
+        blocked_streak_threshold: int = 1,
         scene_diff_threshold: float = 0.16,
         ncc_min_score: float = 0.45,
         ncc_jit_px: float = 4.0,
@@ -272,6 +273,8 @@ class CodeAsGuard:
         self.epoch_ctrl = epoch_ctrl or EpochController()
         self.stall_min_mm = float(stall_min_mm)
         self.stall_cmd_min_mm = float(stall_cmd_min_mm)
+        self.blocked_streak_threshold = max(1, int(blocked_streak_threshold))
+        self._blocked_streak: int = 0
         self.scene_diff_threshold = float(scene_diff_threshold)
         self.ncc_min_score = float(ncc_min_score)
         self.ncc_jit_px = float(ncc_jit_px)
@@ -345,12 +348,18 @@ class CodeAsGuard:
                     self._prev_holding[ak] = bool(now_hold)
 
         # --- L1b: Proprioceptive stall / wedged guard (<2.5 mm progress on >30 mm move) ---
-        if blocked or (
+        if blocked:
+            self._blocked_streak += 1
+        else:
+            self._blocked_streak = 0
+        blocked_tripped = blocked and (self._blocked_streak >= self.blocked_streak_threshold)
+        if blocked_tripped or (
             cmd_dist_mm is not None
             and actual_dist_mm is not None
             and cmd_dist_mm >= self.stall_cmd_min_mm
             and actual_dist_mm < self.stall_min_mm
         ):
+            self._blocked_streak = 0
             verdict = self._finalize(
                 t0, True, "L1_stall", "abort",
                 f"arm stalled/blocked (cmd={cmd_dist_mm}mm, actual={actual_dist_mm}mm, blocked={blocked})",

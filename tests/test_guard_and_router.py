@@ -103,3 +103,19 @@ def test_config_flags_validate() -> None:
     assert cfg.ast_lookahead is True
     assert cfg.code_as_guard is True
     assert cfg.tri_speed_router is True
+
+
+def test_code_as_guard_dual_arm_hold_isolation_and_blocked_streak() -> None:
+    guard = CodeAsGuard(blocked_streak_threshold=2)
+    # Left arm holds object; right arm closes empty -> separate arms must NOT trigger L1_slip!
+    v1 = guard.check_step(holding_by_arm={"left": True})
+    assert not v1.triggered
+    v2 = guard.check_step(holding_by_arm={"right": False})
+    assert not v2.triggered
+    v3 = guard.check_step(holding_by_arm={"right": False})
+    assert not v3.triggered
+    # Single transient BLOCKED on dual-arm does NOT trigger L1_stall, 2 consecutive BLOCKEDs DO trigger
+    vb1 = guard.check_step(blocked=True)
+    assert not vb1.triggered
+    vb2 = guard.check_step(blocked=True)
+    assert vb2.triggered and vb2.level == "L1_stall"

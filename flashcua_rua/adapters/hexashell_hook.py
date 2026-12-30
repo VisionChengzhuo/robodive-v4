@@ -540,7 +540,7 @@ class FlashCUAHexaShellAdapter:
             )
             epoch_ctrl = EpochController()
             lookahead_policy = ASTLookaheadPolicy(dual_arm=self.cfg.dual_arm)
-            code_as_guard = CodeAsGuard(epoch_ctrl=epoch_ctrl)
+            code_as_guard = CodeAsGuard(epoch_ctrl=epoch_ctrl, blocked_streak_threshold=(2 if self.cfg.dual_arm else 1))
             brain_router = TriSpeedBrainRouter(
                 base_mode="off" if self.cfg.thinking_mode in ("off", "adaptive_turn1") else self.cfg.thinking_mode,
                 turn0_mode="low" if self.cfg.thinking_mode == "adaptive_turn1" else "off",
@@ -920,24 +920,45 @@ class FlashCUAHexaShellAdapter:
                     if res_s:
                         state.last_tool_output = (state.last_tool_output + "\n" + res_s)[-2000:]
                     blocked_flag = bool(getattr(res, "blocked", False)) or ("BLOCKED" in res_s)
+                    arm_name = "arm"
+                    raw_arm = kwargs.get("arm") or (args[0] if args and isinstance(args[0], str) else None)
+                    if isinstance(raw_arm, str) and raw_arm.strip().lower() in ("left", "right"):
+                        arm_name = raw_arm.strip().lower()
+                    elif state.cfg.dual_arm:
+                        low_res = res_s.lower()
+                        if "left" in low_res and "right" not in low_res:
+                            arm_name = "left"
+                        elif "right" in low_res and "left" not in low_res:
+                            arm_name = "right"
                     hold_map: dict[str, bool] = {}
                     raw_hold = getattr(res, "holding", None)
                     if isinstance(raw_hold, bool):
-                        arm_name = str(kwargs.get("arm") or (args[0] if args and isinstance(args[0], str) else "arm"))
                         hold_map[arm_name] = raw_hold
                     elif "(holding)" in res_s.lower():
-                        hold_map["arm"] = True
+                        hold_map[arm_name] = True
                     elif "slipped out" in res_s.lower() or "closed fully" in res_s.lower():
-                        hold_map["arm"] = False
+                        hold_map[arm_name] = False
                     cmd_open: list[str] = []
                     if name in ("gripper", "grip"):
                         open_v = kwargs.get("opening", args[1] if len(args) >= 2 else (args[0] if args else None))
                         if str(open_v).strip().lower() in ("1", "1.0", "open", "'open'", '"open"'):
-                            cmd_open.append(str(kwargs.get("arm") or (args[0] if args and isinstance(args[0], str) else "arm")))
+                            cmd_open.append(arm_name)
+                    active_delta = (
+                        tcp_deltas_by_arm.get(arm_name, tcp_delta)
+                        if "tcp_deltas_by_arm" in locals() and isinstance(tcp_deltas_by_arm, Mapping)
+                        else tcp_delta
+                    )
                     actual_mm: float | None = None
-                    if tcp_delta is not None and tcp_delta[0] is not None:
-                        actual_mm = float(tcp_delta[0]) * 1000.0
-                    latest_frame = next(iter(state.prev_frames.values()), None) if state.prev_frames else None
+                    if active_delta is not None and active_delta[0] is not None:
+                        actual_mm = float(active_delta[0]) * 1000.0
+                    latest_frame = None
+                    if state.prev_frames:
+                        for cname, cimg in state.prev_frames.items():
+                            if _classify_camera(cname) == "static":
+                                latest_frame = cimg
+                                break
+                        if latest_frame is None:
+                            latest_frame = next(iter(state.prev_frames.values()), None)
                     verdict = state.code_as_guard.check_step(
                         holding_by_arm=hold_map or None,
                         commanded_open_arms=cmd_open,
