@@ -2619,3 +2619,42 @@ def test_async_preencode_warmup_kv_prefix_and_stage_telemetry(monkeypatch: pytes
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+def test_thinking_off_never_escalates_and_dual_arm_nudge_uses_head_camera() -> None:
+    from flashcua_rua.adapters.hexashell_hook import (
+        EpisodeTelemetry,
+        _EpisodeRuntimeState,
+        _is_compiled_ril_only_ast,
+        _nudge_text_for_state,
+        resolve_turn_thinking,
+    )
+
+    cfg_off = HarnessConfig.from_ablation_id(
+        "A7", bench="robodojo", thinking_mode="off", raw_flashcua_no_tools=True
+    )
+    assert resolve_turn_thinking(cfg_off, 1, escalated=False) == (False, None)
+    assert resolve_turn_thinking(cfg_off, 2, escalated=True) == (False, None)
+
+    cfg_adapt = HarnessConfig.from_ablation_id("A7", bench="robodojo", thinking_mode="adaptive_turn1")
+    assert resolve_turn_thinking(cfg_adapt, 2, escalated=True) == (True, "low")
+
+    st_dual = _EpisodeRuntimeState(cfg=cfg_off, telemetry=EpisodeTelemetry())
+    nudge_dual = _nudge_text_for_state(None, st_dual)
+    assert "agentview" not in nudge_dual
+    assert "«state!»" in nudge_dual and '"head"' in nudge_dual
+
+    cfg_single = HarnessConfig.from_ablation_id(
+        "A7", bench="liberopro2", thinking_mode="off", raw_flashcua_no_tools=True
+    )
+    st_single = _EpisodeRuntimeState(cfg=cfg_single, telemetry=EpisodeTelemetry())
+    assert '"agentview"' in _nudge_text_for_state(None, st_single)
+
+    # All v4 primitives pass _is_compiled_ril_only_ast
+    for call_s in (
+        "robot.camera('head')",
+        "robot.to_pixel('head', (0.2, 0.1, 0.8))",
+        "robot.push_arc('right', (0.2, 0.1, 0.8))",
+        "robot.rim_pick('left', (0.2, 0.1, 0.8))",
+    ):
+        assert _is_compiled_ril_only_ast(call_s) is True

@@ -238,10 +238,10 @@ def resolve_turn_thinking(
 
     Never emits ``reasoning_effort='high'`` (Qwen3.5 uses ``low|medium|xhigh``).
     """
-    if escalated and cfg.thinking_mode in ("off", "adaptive_turn1"):
-        return True, "low"
     if cfg.thinking_mode == "off":
         return False, None
+    if escalated and cfg.thinking_mode == "adaptive_turn1":
+        return True, "low"
     if cfg.thinking_mode == "low":
         return True, "low"
     if cfg.thinking_mode == "medium":
@@ -2374,7 +2374,7 @@ class FlashCUAHexaShellAdapter:
             })
 
             if not calls:
-                if state.cfg.thinking_mode in ("off", "adaptive_turn1"):
+                if state.cfg.thinking_mode == "adaptive_turn1":
                     state.escalated_next_turn = True
                     state.telemetry.adaptive_escalations += 1
                 if nudges <= 0:
@@ -2563,7 +2563,7 @@ class FlashCUAHexaShellAdapter:
                 continue
 
             if not calls:
-                if state.cfg.thinking_mode in ("off", "adaptive_turn1"):
+                if state.cfg.thinking_mode == "adaptive_turn1":
                     state.escalated_next_turn = True
                     state.telemetry.adaptive_escalations += 1
                 if nudges <= 0:
@@ -2843,7 +2843,7 @@ class FlashCUAHexaShellAdapter:
     def _update_retry_escalation(self, state: _EpisodeRuntimeState) -> None:
         if state.epoch_ctrl is not None and not state.turn_had_error and not state.last_guard_aborted:
             state.epoch_ctrl.on_clean_turn()
-        if state.cfg.thinking_mode not in ("off", "adaptive_turn1"):
+        if state.cfg.thinking_mode != "adaptive_turn1":
             state.escalated_next_turn = False
             return
         if state.turn_had_error or state.last_guard_aborted:
@@ -3936,7 +3936,8 @@ def _is_pure_safe_expr(node: ast.AST) -> bool:
 
 
 _ALLOWED_COMPILED_ROBOT_METHODS = frozenset({
-    "find", "move", "goto", "grip", "gripper", "both", "look", "to_world", "measure", "wait", "state", "home", "drive", "arc",
+    "find", "move", "goto", "grip", "gripper", "both", "look", "to_world", "measure",
+    "wait", "state", "home", "drive", "arc", "camera", "to_pixel", "push_arc", "rim_pick",
 })
 
 
@@ -4039,10 +4040,16 @@ def _nudge_text_for_state(ep: Any, state: _EpisodeRuntimeState) -> str:
         state.cfg.enable_ril_dsl and getattr(state.cfg, "raw_flashcua_no_tools", False)
     )
     if use_raw_no_tools:
+        if state.cfg.dual_arm:
+            return (
+                'The episode is still running. Continue with raw FlashCUA blocks such as '
+                '«state!» / «find!"head","object"» / «goto!right,0.2,0.1,0.8» or «py!\n...\n», '
+                'or finish with «finish!True,"summary"».'
+            )
         return (
             'The episode is still running. Continue with raw FlashCUA blocks such as '
-            '«find!"agentview","object"» / «goto!0.1,0.2,0.3» or finish with '
-            '«finish!True,"summary"».'
+            '«find!"agentview","object"» / «goto!0.1,0.2,0.3» or «py!\n...\n», '
+            'or finish with «finish!True,"summary"».'
         )
     return ep.session.nudge_text()
 
